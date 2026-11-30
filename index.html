@@ -104,24 +104,35 @@
     position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 4px;
     border-radius: 999px; background: var(--ambar); color: #12303B; font-size: 11px; font-weight: 700; display: grid; place-items: center;
   }
+  /* Brújula (parte 7): siempre visible, primera de la columna de la derecha. Al norte: «N» con flecha. */
   #brujula {
-    position: fixed; z-index: 3; right: calc(var(--m-der) + 10px); top: calc(var(--sup) + 56px);
-    width: 46px; height: 46px; border: none; border-radius: 50%; background: var(--panel);
-    box-shadow: 0 2px 10px rgba(0,0,0,.3); display: grid; place-items: center; cursor: pointer; color: var(--texto);
+    position: relative; overflow: hidden; width: 48px; height: 48px; border: none; border-radius: 50%; background: var(--panel);
+    box-shadow: 0 2px 10px rgba(0,0,0,.3); display: grid; place-items: center; cursor: pointer; color: var(--texto); padding: 0;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation;
   }
-  #brujula svg { width: 24px; height: 24px; }
+  #brujula svg { width: 28px; height: 28px; position: relative; }
+  #brujula.norte #aguja, #brujula:not(.norte) #brj-n { display: none; }
+  #brujula.inclinado { outline: 3px solid var(--gps); outline-offset: -3px; }
+  #brujula .brj-carga { position: absolute; inset: 0; border-radius: 50%; background: var(--gps); opacity: .25; transform: scale(0); }
+  #brujula.manteniendo .brj-carga { transform: scale(1); transition: transform .5s linear; }
   #aguja { transition: transform .2s; }
 
   /* ---------- Panel de datos ---------- */
+  /* Parte 7: arriba a la izquierda, debajo de los indicadores (--ind-alto lo pone la app), desplegándose hacia abajo */
+  :root { --datos-top: calc(var(--sup) + 12px + var(--ind-alto, 32px) + 8px); }
   #datos {
-    position: fixed; z-index: 3; left: calc(var(--m-izq) + 14px); bottom: calc(var(--m-abajo) + 66px);
+    position: fixed; z-index: 3; left: calc(var(--m-izq) + 14px); top: var(--datos-top);
     width: 186px; background: var(--panel); border-radius: 22px; padding: 8px 14px 10px;
     box-shadow: 0 2px 14px rgba(0,0,0,.3);
   }
-  body.horiz #datos { bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); width: 196px; }
-  #datos { max-height: calc(100% - var(--m-abajo) - 66px - var(--sup) - 56px); overflow-y: auto; overscroll-behavior: contain;
+  body.horiz #datos { width: 196px; }
+  /* Por abajo deja sitio a la barra de escala y al resumen pequeño (o a la barra «Fuera de ruta») */
+  #datos { max-height: calc(100% - var(--datos-top) - var(--m-abajo) - 100px - var(--sube-fuera, 0px)); overflow-y: auto; overscroll-behavior: contain;
     -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-  body.horiz #datos { max-height: calc(100% - var(--sup) - 24px); }
+  body.horiz #datos { max-height: calc(100% - var(--datos-top) - 44px); }
+  /* Horizontal con el menú a la izquierda: abajo a la izquierda van Acciones, Iniciar y Navegar; el panel pasa arriba a la derecha, junto a la columna */
+  body.horiz.menu-izq #datos { left: auto; right: 74px; top: calc(var(--sup) + 12px); max-height: calc(100% - var(--sup) - 56px); }
+  body.horiz.menu-izq.con-fuera #datos { max-height: calc(100% - var(--sup) - 56px - var(--sube-fuera, 0px) - 52px); }
   .d-grande { display: flex; align-items: baseline; gap: 6px; }
   .d-grande .v { font-size: 64px; font-weight: 700; line-height: .95; letter-spacing: -1px; font-variant-numeric: tabular-nums; }
   .d-grande .u { font-size: 19px; font-weight: 600; color: var(--suave); }
@@ -160,12 +171,21 @@
   .ed-q svg { width: 18px; height: 18px; }
   .ed-anadir { min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--linea); background: var(--chip); color: var(--texto); font-size: 15px; font-weight: 600; cursor: pointer; flex: none; }
 
-  /* ---------- Botones redondos sobre el mapa ---------- */
+  /* ---------- Botones redondos sobre el mapa (parte 7) ----------
+     Columna a la derecha: brújula, Centrar y Chincheta; debajo, el bloque Iniciar y Navegar; Acciones abajo, donde estaba. */
   #botones {
-    position: fixed; z-index: 3; right: calc(var(--m-der) + 14px); bottom: calc(var(--m-abajo) + 66px);
-    display: flex; flex-direction: column; gap: 10px;
+    position: fixed; z-index: 3; right: calc(var(--m-der) + 14px); bottom: calc(var(--m-abajo) + 212px);
+    display: flex; flex-direction: column; align-items: center; gap: 10px;
   }
-  body.horiz #botones { bottom: auto; top: calc(var(--sup) + 110px); display: grid; grid-template-columns: repeat(2, 52px); gap: 8px; }
+  #bloque {
+    position: fixed; z-index: 3; right: calc(var(--m-der) + 10px); bottom: calc(var(--m-abajo) + 66px);
+    display: flex; flex-direction: column; align-items: center; gap: 10px;
+  }
+  /* Horizontal: la columna arriba (debajo de Mejoras) y el bloque abajo, al lado de Acciones o del resumen pequeño (no cabe encima) */
+  body.horiz #botones { bottom: auto; top: calc(var(--sup) + 54px); gap: 8px; }
+  body.horiz #brujula { width: 46px; height: 46px; }
+  body.horiz #bloque { right: calc(var(--m-der) + 190px); bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); gap: 8px; }
+  body.horiz.menu-izq #bloque { right: auto; left: calc(var(--m-izq) + 190px); }
   .redondo {
     width: 56px; height: 56px; border: none; border-radius: 50%; background: var(--panel); color: var(--texto);
     box-shadow: 0 2px 14px rgba(0,0,0,.3); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
@@ -177,14 +197,16 @@
   #centrar { color: var(--gps); }
   #centrar.suelto { outline: 3px solid var(--gps); outline-offset: -3px; }
   #chincheta { font-size: 12px; }
-  /* Navegar (0.3, parte 5): en su sitio definitivo, abajo a la derecha (en horizontal, junto al menú); los demás botones suben */
-  #botones { bottom: calc(var(--m-abajo) + 132px); }
-  #navegar { position: fixed; z-index: 3; right: calc(var(--m-der) + 14px); bottom: calc(var(--m-abajo) + 66px); }
-  body.horiz #navegar { bottom: calc(env(safe-area-inset-bottom, 0px) + 66px); }
-  body.horiz.menu-izq #navegar { right: auto; left: calc(var(--m-izq) + 14px); }
-  /* En horizontal, con una salida, el resumen pequeño ocupa esa esquina: Navegar se pone a su lado */
-  body.horiz.con-salida #navegar { right: calc(var(--m-der) + 194px); bottom: calc(env(safe-area-inset-bottom, 0px) + 34px); }
-  body.horiz.menu-izq.con-salida #navegar { right: auto; left: calc(var(--m-izq) + 194px); }
+  /* Iniciar (parte 7): fuera del desplegable, más grande. Grabando: rojo (toque terminar, mantener pausa); en pausa: ámbar. */
+  #iniciar { position: relative; overflow: hidden; width: 66px; height: 66px; background: var(--verde); color: #FFFFFF; font-size: 13px; font-weight: 700; letter-spacing: -.2px;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  #iniciar.rojo { background: var(--rojo); }
+  #iniciar.ambar { background: var(--ambar); color: #12303B; }
+  #iniciar > span:not(.carga) { position: relative; display: grid; place-items: center; }
+  #iniciar svg { width: 24px; height: 24px; }
+  #iniciar .carga { position: absolute; inset: 0; background: rgba(255,255,255,.3); transform: scaleY(0); transform-origin: bottom; }
+  #iniciar.manteniendo .carga { transform: scaleY(1); transition: transform .6s linear; }
+  body.horiz #iniciar { width: 60px; height: 60px; font-size: 12px; }
   #navegar.activo { background: #6B3FD6; color: #FFFFFF; }
   button.d-celda { border: none; background: transparent; color: var(--texto); padding: 0; text-align: left; font-family: var(--letra); cursor: pointer; }
   .nv-lista { margin: 0 -18px; }
@@ -206,12 +228,12 @@
   #fuera[hidden] { display: none; }
   body.editando #fuera, body.con-res #fuera { display: none; }   /* trazando la vuelta o viendo un resumen: no tapa sus botones */
   /* En vertical la barra es más alta que el resumen pequeño: el panel de datos, Navegar y los botones redondos suben */
-  body.con-fuera:not(.horiz):not(.editando) #datos, body.con-fuera:not(.horiz):not(.editando) #navegar { bottom: calc(var(--m-abajo) + 66px + var(--sube-fuera, 0px)); }
-  body.con-fuera:not(.horiz):not(.editando) #botones { bottom: calc(var(--m-abajo) + 132px + var(--sube-fuera, 0px)); }
-  body.con-fuera:not(.horiz):not(.editando) #datos { max-height: calc(100% - var(--m-abajo) - 66px - var(--sube-fuera, 0px) - var(--sup) - 56px); }
+  body.con-fuera:not(.horiz):not(.editando) #bloque { bottom: calc(var(--m-abajo) + 66px + var(--sube-fuera, 0px)); }
+  body.con-fuera:not(.horiz):not(.editando) #botones { bottom: calc(var(--m-abajo) + 212px + var(--sube-fuera, 0px)); }
+  body.con-fuera:not(.horiz):not(.editando) .maplibregl-ctrl-bottom-left { bottom: calc(var(--m-abajo) + 62px + var(--sube-fuera, 0px)); }
   /* En horizontal: entre el panel de datos (izquierda) y Navegar + resumen pequeño (derecha) */
   body.horiz #fuera { left: calc(var(--m-izq) + 210px); right: calc(var(--m-der) + 262px); bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); padding: 8px 8px 8px 12px; }
-  body.horiz.menu-izq #fuera { left: calc(var(--m-izq) + 262px); right: calc(var(--m-der) + 210px); }
+  body.horiz.menu-izq #fuera { left: calc(var(--m-izq) + 262px); right: 14px; }
   body.horiz #fuera .fu-t, body.horiz #fuera .fu-d { font-size: 17px; }
   body.horiz #fuera .fu-s { margin: 0 0 6px; font-size: 13px; }
   body.horiz #fuera .fu-bot button { font-size: 15px; min-height: 44px; padding: 0 6px; }
@@ -230,6 +252,13 @@
   :root[data-tema="oscuro"] #res-falta { color: #B49BFF; }
   @media (prefers-color-scheme: dark) { :root:not([data-tema="claro"]) #res-falta { color: #B49BFF; } }
 
+  /* Barra de escala (parte 7): abajo a la izquierda, encima del menú y del resumen pequeño */
+  .maplibregl-ctrl-bottom-left { left: var(--m-izq); bottom: calc(var(--m-abajo) + 62px); z-index: 1; pointer-events: none; }
+  body.horiz .maplibregl-ctrl-bottom-left { bottom: calc(env(safe-area-inset-bottom, 0px) + 4px); }
+  body.horiz.menu-izq .maplibregl-ctrl-bottom-left { left: auto; right: 4px; }
+  .maplibregl-ctrl-scale { font-family: var(--letra); font-size: 12px; font-weight: 600; color: var(--texto); background: var(--panel);
+    border: 2px solid var(--texto); border-top: none; border-radius: 0 0 4px 4px; padding: 0 4px; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+  body.editando .maplibregl-ctrl-bottom-left { display: none; }
   /* Cita del IGN */
   .maplibregl-ctrl-attrib { font-family: var(--letra); font-size: 12px; }
   .maplibregl-ctrl-bottom-right { z-index: 1; }
@@ -383,9 +412,8 @@
     box-shadow: 0 -2px 12px rgba(0,0,0,.28); display: flex; align-items: center; gap: 6px; font-size: 16px; font-weight: 700; cursor: pointer;
   }
   #pestana svg { width: 20px; height: 20px; }
-  body.horiz #pestana { left: auto; transform: none; right: calc(var(--m-der) + 6px); bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); border-radius: 14px; }
+  body.horiz #pestana { left: auto; transform: none; right: calc(var(--m-der) + 6px); bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); border-radius: 14px; width: 176px; justify-content: center; }
   body.horiz.menu-izq #pestana { right: auto; left: calc(var(--m-izq) + 6px); }
-  body.horiz.menu-izq #datos { left: auto; right: 14px; }
   body.horiz.menu-izq .maplibregl-ctrl-bottom-right { left: auto; right: 222px; }
   #resumen {
     position: fixed; z-index: 4; left: 10px; right: 10px; bottom: calc(var(--m-abajo) + 6px); min-height: 52px;
@@ -503,8 +531,8 @@
   body.con-res.horiz.menu-izq #panel { left: 0; }
 
   /* ---------- Crear ruta (0.3, parte 2) ---------- */
-  body.editando #datos, body.editando #pestana, body.editando #resumen, body.editando #inclinar, body.editando #chincheta, body.editando #navegar { display: none !important; }
-  body.editando:not(.horiz) #botones { bottom: auto; top: calc(var(--sup) + 110px); }
+  body.editando #datos, body.editando #pestana, body.editando #resumen, body.editando #chincheta, body.editando #bloque { display: none !important; }
+  body.editando:not(.horiz) #botones { bottom: auto; top: calc(var(--sup) + 56px); }
   #editor {
     position: fixed; z-index: 4; left: calc(var(--m-izq) + 10px); right: calc(var(--m-der) + 10px); bottom: calc(var(--m-abajo) + 8px);
     max-width: 520px; margin: 0 auto; background: var(--barra); color: var(--texto); border-radius: 18px; padding: 8px 10px 10px;
@@ -571,19 +599,17 @@
 <button id="btn-mejoras" aria-label="Mejoras">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h10l4 4v12H5z"/><path d="M15 4v4h4M8 12h8M8 16h6"/></svg>
 </button>
-<button id="brujula" aria-label="Poner el mapa al norte y plano" hidden>
-  <svg viewBox="0 0 24 24" aria-hidden="true"><g id="aguja"><path d="M12 2.5 15.5 12h-7z" fill="#C8402B"/><path d="M12 21.5 8.5 12h7z" fill="currentColor" opacity=".55"/></g></svg>
-</button>
 
 <div id="datos" role="group" aria-label="Panel de datos. Mantén pulsado para elegir los datos"></div>
 <div id="tinte-noche" aria-hidden="true"></div>
 
 <div id="botones">
-  <button class="redondo" id="capa" aria-label="Cambiar capa del mapa">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 8l10 5 10-5-10-5ZM2 13l10 5 10-5"/></svg><span id="capa-nombre">Topo</span>
-  </button>
-  <button class="redondo" id="inclinar" aria-label="Inclinar el mapa">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 5h10l5 14H2zM12 5v14M4.5 12h15"/></svg><span id="inclinar-texto">Inclinar</span>
+  <button id="brujula" aria-label="Brújula. Toca: norte arriba y plano. Mantén pulsado: inclinar o enderezar">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <g id="aguja"><path d="M12 2.5 15.5 12h-7z" fill="#C8402B"/><path d="M12 21.5 8.5 12h7z" fill="currentColor" opacity=".55"/></g>
+      <g id="brj-n"><path d="M12 1.6 15 6.4H9z" fill="#C8402B"/><text x="12" y="19.6" text-anchor="middle" font-size="12.5" font-weight="700" fill="currentColor">N</text></g>
+    </svg>
+    <span class="brj-carga" aria-hidden="true"></span>
   </button>
   <button class="redondo" id="centrar" aria-label="Centrar el mapa en mi posición">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span>Centrar</span>
@@ -592,9 +618,15 @@
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6-5.4-6-10a6 6 0 0 1 12 0c0 4.6-6 10-6 10ZM12 8v5M9.5 10.5h5"/></svg><span>Chincheta</span>
   </button>
 </div>
-<button class="redondo" id="navegar" aria-label="Navegar: elegir una ruta">
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 19 20l-7-4-7 4z"/></svg><span id="navegar-t">Navegar</span>
-</button>
+<div id="bloque">
+  <button class="redondo" id="iniciar" aria-label="Iniciar una salida libre">
+    <span class="carga" aria-hidden="true"></span>
+    <span id="iniciar-i"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg></span><span id="iniciar-t">Iniciar</span>
+  </button>
+  <button class="redondo" id="navegar" aria-label="Navegar: elegir una ruta">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 19 20l-7-4-7 4z"/></svg><span id="navegar-t">Navegar</span>
+  </button>
+</div>
 
 <button id="pestana" aria-label="Abrir acciones">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>Acciones</button>
@@ -716,6 +748,13 @@
     if (typeof mapa !== "undefined") setTimeout(function () { mapa.resize(); if (res && res.mapa) res.mapa.resize(); }, 50);
   }
   window.addEventListener("resize", orientar);
+  // Parte 7: el panel de datos va debajo de los indicadores, que pueden ocupar una o dos filas
+  (function () {
+    var ind = document.getElementById("indicadores");
+    function medir() { document.documentElement.style.setProperty("--ind-alto", Math.max(32, Math.round(ind.getBoundingClientRect().height)) + "px"); }
+    if (window.ResizeObserver) new ResizeObserver(medir).observe(ind);
+    medir();
+  })();
   if (screen.orientation) screen.orientation.addEventListener("change", orientar);
   orientar();
 
@@ -1011,6 +1050,7 @@
     maxZoom: 19, maxPitch: INCLINACION, attributionControl: false
   });
   mapa.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
+  mapa.addControl(new maplibregl.ScaleControl({ maxWidth: 90, unit: "metric" }), "bottom-left");   // parte 7
   // La cita empieza plegada (botón «i») para no tapar el panel de datos
   mapa.once("load", function () { var a = document.querySelector(".maplibregl-ctrl-attrib"); if (a) a.classList.remove("maplibregl-compact-show"); });
   mapa.on("moveend", function () {
@@ -1022,45 +1062,77 @@
   // ---------- Capa ----------
   function mostrarCapa() {
     Object.keys(CAPAS).forEach(function (id) { mapa.setLayoutProperty(id, "visibility", id === capaActual ? "visible" : "none"); });
-    var otra = capaActual === "satelite" ? "topo" : "satelite";
-    $("#capa-nombre").textContent = CAPAS[otra].nombre;
-    $("#capa").setAttribute("aria-label", "Cambiar a " + CAPAS[otra].nombre);
   }
-  $("#capa").addEventListener("click", function () {
-    capaActual = capaActual === "satelite" ? "topo" : "satelite";
-    guardar("capa", capaActual); mostrarCapa();
-  });
+  // Parte 7: la capa se elige en Ajustes (lo primero, arriba del todo)
+  function ponerCapa(c) { capaActual = c; guardar("capa", c); mostrarCapa(); }
   mapaListo.then(mostrarCapa);
 
   // ---------- Inclinar y brújula ----------
   function relleno() { return { top: inclinado ? Math.round(window.innerHeight * 0.35) : 0, bottom: 0, left: 0, right: 0 }; }
-  function pintarInclinar() {
-    $("#inclinar-texto").textContent = inclinado ? "Plano" : "Inclinar";
-    $("#inclinar").setAttribute("aria-label", inclinado ? "Poner el mapa plano" : "Inclinar el mapa hacia el horizonte");
-  }
+  // Parte 7: sin botón Inclinar. Manteniendo pulsada la brújula se inclina o endereza; al moverme con una salida, se inclina solo.
+  function pintarInclinar() { $("#brujula").classList.toggle("inclinado", inclinado); }
   function ponerInclinado(si) {
     inclinado = si; guardar("inclinado", si); pintarInclinar();
     mapa.easeTo({ pitch: si ? INCLINACION : 0, padding: relleno(), duration: 500 });
   }
-  $("#inclinar").addEventListener("click", function () { ponerInclinado(!inclinado); });
   mapaListo.then(function () { if (inclinado) mapa.jumpTo({ pitch: INCLINACION, padding: relleno() }); pintarInclinar(); pintarBrujula(); });
   mapa.on("pitchend", function () {
     var ahora = mapa.getPitch() > 10;
-    if (ahora !== inclinado) { inclinado = ahora; guardar("inclinado", ahora); pintarInclinar(); mapa.easeTo({ padding: relleno(), duration: 300 }); }
+    if (ahora !== inclinado) {
+      if (!ahora && grab && Date.now() - ultimoToque < 1500) grab.planoManual = true;   // aplanado con los dedos
+      inclinado = ahora; guardar("inclinado", ahora); pintarInclinar(); mapa.easeTo({ padding: relleno(), duration: 300 });
+    }
   });
   function pintarBrujula() {
     var b = mapa.getBearing(), p = mapa.getPitch();
-    $("#brujula").hidden = Math.abs(b) < 1 && p < 5;
+    $("#brujula").classList.toggle("norte", Math.abs(b) < 1);
     $("#aguja").style.transform = "rotate(" + (-b) + "deg)";
     $("#aguja").style.transformOrigin = "12px 12px";
   }
   mapa.on("rotate", pintarBrujula);
   mapa.on("pitch", pintarBrujula);
-  $("#brujula").addEventListener("click", function () {
-    inclinado = false; guardar("inclinado", false); pintarInclinar();
-    if (seguir) norteArriba = true;   // siguiendo: norte arriba sin dejar de seguir (Centrar vuelve a girar)
-    mapa.easeTo({ bearing: 0, pitch: 0, padding: seguir && ultima ? rellenoSeguir() : relleno(), duration: 500 });
-  });
+  // Toque: norte arriba y plano. Mantener pulsada (0,5 s): inclinar o enderezar.
+  (function () {
+    var b = $("#brujula"), t = null, largo = false;
+    b.addEventListener("pointerdown", function () {
+      largo = false; b.classList.add("manteniendo");
+      t = setTimeout(function () {
+        largo = true; b.classList.remove("manteniendo"); if (navigator.vibrate) navigator.vibrate(30);
+        if (inclinado && grab) grab.planoManual = true;   // lo has puesto plano tú: se vuelve a inclinar al arrancar o tras 30 s sin tocar
+        ponerInclinado(!inclinado);
+        if (seguir && ultima) setTimeout(function () { mapa.easeTo({ padding: rellenoSeguir(), duration: 300 }); }, 520);
+      }, 500);
+    });
+    ["pointerup", "pointerleave", "pointercancel"].forEach(function (ev) { b.addEventListener(ev, function () { clearTimeout(t); b.classList.remove("manteniendo"); }); });
+    b.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+    b.addEventListener("click", function () {
+      if (largo) { largo = false; return; }
+      if (inclinado && grab) grab.planoManual = true;
+      inclinado = false; guardar("inclinado", false); pintarInclinar();
+      if (seguir) norteArriba = true;   // siguiendo: norte arriba sin dejar de seguir (Centrar vuelve a girar)
+      mapa.easeTo({ bearing: 0, pitch: 0, padding: seguir && ultima ? rellenoSeguir() : relleno(), duration: 500 });
+    });
+  })();
+  // Inclinación automática (grabando, sin pausa y siguiendo mi posición):
+  // · cada vez que empiezo a moverme (5 s a 3 km/h o más tras 5 s parado), el mapa se inclina;
+  // · si lo pongo plano yo estando en marcha, se vuelve a inclinar tras 30 s sin tocar la pantalla.
+  var movDesde = 0, paradoDesde = 0, enMarcha = false, tToque = 0, ARRANQUE_MS = 5000, REINCLINAR_MS = 30000;
+  document.addEventListener("pointerdown", function () { tToque = Date.now(); }, true);
+  function autoInclinar(p) {
+    var v = kmhDe(p), ahora = Date.now(), arranca = false;
+    if (v !== null && v >= VEL_MOVIMIENTO) {
+      paradoDesde = 0;
+      if (!movDesde) movDesde = ahora;
+      if (!enMarcha && ahora - movDesde >= ARRANQUE_MS) { enMarcha = true; arranca = true; }
+    } else {
+      movDesde = 0;
+      if (!paradoDesde) paradoDesde = ahora;
+      if (enMarcha && ahora - paradoDesde >= ARRANQUE_MS) enMarcha = false;
+    }
+    if (!grab || grab.pausa || !seguir || inclinado) return;
+    if (arranca) { grab.planoManual = false; ponerInclinado(true); }
+    else if (enMarcha && grab.planoManual && ahora - tToque >= REINCLINAR_MS) { grab.planoManual = false; ponerInclinado(true); }
+  }
 
   // ---------- Posición GPS ----------
   var indGps = $("#ind-gps"), indGpsT = $("#ind-gps-t"), botonCentrar = $("#centrar");
@@ -1078,6 +1150,7 @@
     ]});
     if (primeraVez) { primeraVez = false; mapa.jumpTo({ center: [lng, lat], zoom: Math.max(mapa.getZoom(), 15), padding: rellenoSeguir() }); }
     else if (seguir) moverCamara(p, false);
+    autoInclinar(p);
   }
 
   // ---------- Centrado en marcha (0.2.1, parte 4) ----------
@@ -1223,7 +1296,7 @@
   var grab = null;      // { rec, calc, puntos, pausa, tras }
   var relojGrab = null;
   function pintarGrabar() {
-    pintarDatosGrab(); pintarAbajo(); pintarPanelDatos(); if (panelAbierto === "acciones") pintarAcciones();
+    pintarDatosGrab(); pintarAbajo(); pintarPanelDatos(); if (typeof pintarIniciar === "function") pintarIniciar(); if (panelAbierto === "acciones") pintarAcciones();
   }
   function pintarDatosGrab() {
     if (!grab) return;
@@ -1262,7 +1335,7 @@
   }
   function confirmarTerminar() {
     if (!grab) return;
-    abrirHoja('<h2>¿Terminar la salida?</h2><p>Llevas ' + km(grab.calc.dist) + ' km en ' + duracion((Date.now() - grab.rec.inicio) / 1000) + (grab.pausa ? ' (ahora en pausa)' : '') + '.</p>' +
+    abrirHoja('<h2>¿Terminar la salida?</h2><p>Llevas ' + km(grab.calc.dist) + ' km en ' + duracion((Date.now() - grab.rec.inicio) / 1000) + (grab.pausa ? ' (ahora en pausa)' : '') + '.</p>' + (grab.pausa ? '' : '<p class="pista">Para pausar, mantén pulsado el botón rojo.</p>') +
       '<div class="acciones"><button id="seguir">' + (grab.pausa ? "Dejar en pausa" : "Seguir grabando") + '</button><button class="rojo" id="terminar">Terminar</button></div>', "Terminar salida", function () {
       $("#seguir").onclick = cerrarHoja;
       $("#terminar").onclick = function () { cerrarHoja(); setTimeout(terminarGrabacion, 60); };
@@ -1787,7 +1860,10 @@
   }
   function abrirAjustes() {
     var html =
-      '<div class="grupo">Mapa y navegación</div>' +
+      '<div class="grupo">Mapa</div>' +
+      '<div class="seg" role="group" aria-label="Capa del mapa" style="margin: 4px 14px 8px"><button id="aj-capa-satelite"' + (capaActual === "satelite" ? ' class="sel"' : '') + '>Satélite</button><button id="aj-capa-topo"' + (capaActual === "topo" ? ' class="sel"' : '') + '>Topográfico</button></div>' +
+      filaGris("Descargas sin conexión", "4", "Por ruta o por zona") +
+      '<div class="grupo">Navegación</div>' +
       filaAj("Clave de openrouteservice", claveOculta(), 'id="aj-clave"') +
       '<span class="nota-aj">Necesaria para que «Seguir camino» calcule el camino (con conexión).</span>' +
       filaAj("Aviso de salirse de la ruta", '<span id="aj-fuera-v">' + textoAvisoFuera() + '</span>', 'id="aj-fuera"') +
@@ -1795,8 +1871,6 @@
       filaGris("Voz de los avisos", "3") +
       filaGris("Distancia del aviso de restricciones", "5") +
       filaGris("Avisar si el mapa descargado es antiguo", "4") +
-      '<div class="grupo">Mapas sin conexión</div>' +
-      filaGris("Descargas", "4", "Por ruta o por zona") +
       '<div class="grupo">Pantalla</div>' +
       filaAj("Tema", TEMAS[ajustes.tema] || TEMAS.movil, 'id="aj-tema"') +
       '<button class="ajuste" id="aj-noche" role="switch" aria-checked="' + (ajustes.nocturna !== false) + '"><span>Pantalla nocturna automática (según el sol)</span>' + interruptor(ajustes.nocturna !== false) + '</button>' +
@@ -1824,6 +1898,9 @@
       filaAj("Créditos", "Mapas: IGN (CC BY 4.0)");
     abrirPanel("ajustes", "Ajustes", html, function () {
       $("#aj-datos").onclick = function () { abrirEditor(tipoPanel()); };
+      ["satelite", "topo"].forEach(function (c) { $("#aj-capa-" + c).onclick = function () {
+        ponerCapa(c); $("#aj-capa-satelite").classList.toggle("sel", c === "satelite"); $("#aj-capa-topo").classList.toggle("sel", c === "topo");
+      }; });
       $("#aj-clave").onclick = abrirClave;
       $("#aj-fuera").onclick = hojaAvisoFuera;
       $("#aj-barra").onclick = function () {
@@ -2383,8 +2460,8 @@
   // Margen para encuadrar una ruta sin que la tapen el menú, el panel de datos ni los botones
   function rellenoVista() {
     var b = document.body, h = b.classList.contains("horiz"), izq = b.classList.contains("menu-izq");
-    if (!h) return { top: 120, bottom: 230, left: 40, right: 90 };
-    return { top: 70, bottom: 30, left: izq ? 330 : 240, right: izq ? 140 : 230 };
+    if (!h) return { top: 230, bottom: 150, left: 40, right: 90 };
+    return { top: 70, bottom: 30, left: izq ? 350 : 240, right: izq ? 280 : 350 };
   }
   function fichaRuta(r) {
     abrirHoja('<div class="cab"><h2>' + esc(r.nombre) + '</h2><button class="cerrar" id="fr-x" aria-label="Cerrar">×</button></div>' +
@@ -3829,12 +3906,8 @@
       '<span class="t"><b>' + titulo + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</span></button>';
   }
   function pintarAcciones() {
-    var e = !grab ? "no" : grab.pausa ? "pausa" : "grabando";
-    var ini = e === "grabando" ? { c: "rojo", i: IC.stop, t: "Terminar", s: "Toque: terminar · mantener: pausa" }
-      : e === "pausa" ? { c: "ambar", i: IC.play, t: "Reanudar", s: "Toque: reanudar · mantener: terminar" }
-      : { c: "", i: IC.play, t: "Iniciar", s: "Salida libre (sin ruta)" };
-    var html = '<div class="ini-caja"><button class="ini ' + ini.c + '" id="ac-ini"><span class="carga"></span>' + ini.i + '<span class="ini-t"><b>' + ini.t + '</b><small>' + ini.s + '</small></span></button></div>' +
-      accion("ac-navegar", "M12 3 19 20l-7-4-7 4z", nav ? "Ruta: " + esc(nav.nombre) : "Navegar una ruta", nav ? "Opciones de la ruta que sigues" : "Elegir una ruta y empezar") +
+    // Parte 7: Iniciar ya no está aquí (botón grande abajo a la derecha)
+    var html = accion("ac-navegar", "M12 3 19 20l-7-4-7 4z", nav ? "Ruta: " + esc(nav.nombre) : "Navegar una ruta", nav ? "Opciones de la ruta que sigues" : "Elegir una ruta y empezar") +
       accion("", "M12 21s-6-5.4-6-10a6 6 0 0 1 12 0c0 4.6-6 10-6 10ZM12 8v5M9.5 10.5h5", "Añadir sitio aquí", "", "5") +
       accion("", "M5 4h10l4 4v12H5zM15 4v4h4M8 12h8M8 16h6", "Nota rápida", "Nota informativa en el mapa", "5") +
       accion("", "M12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14", "Compartir ubicación", "Enlace de seguimiento", "9") +
@@ -3842,7 +3915,6 @@
       (grab ? accion("", "M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3", "Retroceder", "Puntos marcados, sitios cercanos e inicio", "5") +
               accion("", "M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11ZM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z", "Añadir parada", "Elegir un sitio por el que pasar", "5") : "");
     var alAbrir = function () {
-      engancharIniciar($("#ac-ini"));
       $("#ac-bloquear").onclick = bloquear;
       $("#ac-navegar").onclick = function () { hojaNavegar(); };
     };
@@ -3862,6 +3934,16 @@
     b.addEventListener("click", function () { if (largo) { largo = false; return; } accionCorta(); });
     b.addEventListener("contextmenu", function (e) { e.preventDefault(); });
   }
+  engancharIniciar($("#iniciar"));
+  function pintarIniciar() {
+    var e = !grab ? "no" : grab.pausa ? "pausa" : "grabando", b = $("#iniciar");
+    var v = e === "grabando" ? { c: "rojo", i: IC.stop, t: "Terminar", a: "Grabando. Toca para terminar; mantén pulsado para pausar" }
+      : e === "pausa" ? { c: "ambar", i: IC.play, t: "Reanudar", a: "En pausa. Toca para reanudar; mantén pulsado para terminar" }
+      : { c: "", i: IC.play, t: "Iniciar", a: "Iniciar una salida libre (sin ruta)" };
+    b.classList.toggle("rojo", v.c === "rojo"); b.classList.toggle("ambar", v.c === "ambar");
+    $("#iniciar-i").innerHTML = v.i; $("#iniciar-t").textContent = v.t; b.setAttribute("aria-label", v.a);
+  }
+  pintarIniciar();
   $("#pestana").addEventListener("click", pintarAcciones);
   $("#resumen").addEventListener("click", pintarAcciones);
 
@@ -3916,7 +3998,7 @@
   // La lista viene escrita en cada versión publicada. Las marcas se guardan por lista;
   // al llegar una versión con otra lista, la anterior queda archivada (solo consulta).
   var LISTA_COMPROBAR = {
-    id: "0.3-parte6", version: "0.3", fecha: "2026-11-30", titulo: "Versión 0.3: navegar (5a y 5b) y fuera de ruta (parte 6)",
+    id: "0.3-parte6", version: "0.3", fecha: "2026-11-30", titulo: "Versión 0.3: navegar (5a y 5b), fuera de ruta (parte 6) y retoques (parte 7)",
     grupos: [
       { g: "En casa, antes de salir", items: [
         [1, "Probar los pitidos", "Ajustes → Probar los pitidos: batería, fuera de ruta (dos notas iguales y una grave) y llegada."],
@@ -3959,7 +4041,24 @@
         [31, "KML o KMZ de Google My Maps", "Importar uno real."],
         [32, "«Compartir → Derrotero»", "Desde otra app, compartir un GPX, KML o KMZ con Derrotero."],
         [33, "Arrastrar puntos con el dedo", "Al crear o editar una ruta."],
-        [34, "Horizontal con el menú a la izquierda", "Girar el móvil hacia el otro lado: que nada se tape."]] }
+        [34, "Horizontal con el menú a la izquierda", "Girar el móvil hacia el otro lado: que nada se tape."]] },
+      { g: "Retoques de la interfaz (parte 7)", items: [
+        [35, "Iniciar abajo a la derecha", "Botón verde grande encima de Navegar. Toque: empieza a grabar y se pone rojo (Terminar)."],
+        [36, "Iniciar grabando y en pausa", "Rojo: mantener pulsado pone en pausa (ámbar); toque termina con confirmación. Ámbar: toque reanuda; mantener termina."],
+        [37, "Columna de la derecha", "Arriba brújula, Centrar y Chincheta; debajo Iniciar y Navegar; Acciones abajo en el centro, como antes."],
+        [38, "Capa en Ajustes", "Ajustes empieza por «Satélite | Topográfico» y el mapa cambia al tocar. Ya no hay botón Capa en el mapa."],
+        [39, "Brújula siempre visible", "Al norte: «N» con flecha roja. Girando el mapa con dos dedos: la aguja. Tocarla pone el norte arriba y el mapa plano."],
+        [40, "Inclinar con la brújula", "Mantener pulsada la brújula inclina el mapa (borde azul en la brújula); otra vez, lo endereza. Ya no hay botón Inclinar."],
+        [41, "Se inclina solo al moverte", "Grabando y siguiendo tu posición: cada vez que arrancas, a los pocos segundos el mapa se inclina solo. Si en marcha lo pones plano, vuelve a inclinarse tras 30 s sin tocar la pantalla."],
+        [42, "Panel de datos arriba a la izquierda", "Debajo del GPS; al tocar la flecha se despliega hacia abajo y no tapa nada importante."],
+        [43, "Barra de escala", "Pequeña, abajo a la izquierda, encima del menú; cambia al acercar y alejar."],
+        [44, "Horizontal", "Con el menú a la derecha y a la izquierda: nada se tapa, con y sin salida en marcha."],
+        [45, "Con la barra «Fuera de ruta» en vertical", "La columna, Iniciar, Navegar y la escala suben y la barra no los tapa."]] },
+      { g: "Decisiones de Claude en la parte 7", valorar: true, items: [
+        [46, "Horizontal: Iniciar y Navegar al lado de Acciones", "En horizontal no caben encima de Acciones: van a su izquierda (a la derecha con el menú a la izquierda)."],
+        [47, "Horizontal con el menú a la izquierda: panel arriba a la derecha", "Para no chocar con Acciones, Iniciar y Navegar, que van en esa esquina."],
+        [48, "Cuándo cuenta como arrancar", "5 s a 3 km/h o más después de haber estado parado al menos 5 s (un semáforo o un cruce cuentan)."],
+        [49, "Iniciar ya no sale en Acciones", "El desplegable empieza por «Navegar una ruta». Al terminar, la hoja recuerda que manteniendo pulsado se pausa."]] }
     ]
   };
   var comp = leer("comprobar", { listas: {} }), vistaMejoras = "mejoras";
