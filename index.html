@@ -301,6 +301,12 @@
   .fila-lista .n { font-size: 17px; font-weight: 600; }
   .fila-lista .s { font-size: 14px; color: var(--suave); }
   .fila-lista.hecha { opacity: .6; }
+  .fila-lista.funciona .n { text-decoration: line-through; }
+  .fila-lista.funciona { opacity: .55; }
+  .fila-lista.falla .n, .fila-lista.falla .s { color: var(--rojo); }
+  .fila-lista .num { flex: none; min-width: 34px; font-size: 15px; font-weight: 700; color: var(--suave); }
+  .fila-lista.falla .num { color: var(--rojo); }
+  .comp-resumen { padding: 2px 18px 8px; font-size: 16px; line-height: 1.35; }
   .vacio { color: var(--suave); font-size: 17px; padding: 14px 18px; line-height: 1.35; }
 
   .grupo { padding: 14px 18px 4px; font-size: 14px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--suave); }
@@ -3906,11 +3912,187 @@
   var ESTADOS = { pendiente: "Pendiente", resuelta: "Resuelta", descartada: "Descartada" };
   function guardarNotas() { guardar("notas", notas); guardar("notaSig", notaSig); pintarContador(); }
   function pendientes() { return notas.filter(function (n) { return n.estado === "pendiente"; }); }
+  // ---------- Comprobar (pestaña dentro de Mejoras) ----------
+  // La lista viene escrita en cada versión publicada. Las marcas se guardan por lista;
+  // al llegar una versión con otra lista, la anterior queda archivada (solo consulta).
+  var LISTA_COMPROBAR = {
+    id: "0.3-parte6", version: "0.3", fecha: "2026-11-30", titulo: "Versión 0.3: navegar (5a y 5b) y fuera de ruta (parte 6)",
+    grupos: [
+      { g: "En casa, antes de salir", items: [
+        [1, "Probar los pitidos", "Ajustes → Probar los pitidos: batería, fuera de ruta (dos notas iguales y una grave) y llegada."],
+        [2, "Cambiar el aviso de fuera de ruta", "Cambiar la distancia y los segundos, Hecho, y que se guarde. Déjalo en 50 m y 10 s."],
+        [3, "Barra «Fuera de ruta» si no tocas nada", "Cambiar entre «Sin guía al minuto» y «Se queda» y que se guarde. Déjalo en «Sin guía al minuto»."],
+        [4, "Clave de openrouteservice", "Que esté puesta en Ajustes y que «Probar» funcione."]] },
+      { g: "Navegar una ruta (5a)", items: [
+        [5, "«Falta» baja al avanzar", "Siguiendo una ruta, el dato Falta va bajando."],
+        [6, "«Llegada» da una hora con sentido", "La hora de llegada es razonable para lo que queda."],
+        [7, "Hoja de «Llegada ›»", "Tocar «Llegada ›», cambiar el cálculo y que se guarde."]] },
+      { g: "Acercamiento e ir a un punto (5b)", items: [
+        [8, "Trazar yo el acercamiento", "Lejos del inicio: «Trazar yo el acercamiento», marcar puntos, «Usar», seguirlo y que la ruta empiece sola."],
+        [9, "Ir a un punto de la ruta", "Con la ruta en marcha: Ruta → Ir a un punto de la ruta, calcular el camino y entrar por ese km."]] },
+      { g: "Fuera de ruta, yendo al inicio", items: [
+        [10, "Aviso fuera del camino al inicio", "Salirte del camino al inicio más de 50 m durante 10 s: pita, vibra y sale «Fuera del camino al inicio»."],
+        [11, "Recalcular el camino", "«Recalcular el camino» traza un camino nuevo hasta el inicio y quita la barra."]] },
+      { g: "Fuera de ruta, en la ruta", items: [
+        [12, "Aviso fuera de ruta", "Salirte más de 50 m durante 10 s: pita, vibra y sale la barra con los metros y la flecha."],
+        [13, "La flecha apunta a la ruta", "También al girar."],
+        [14, "Sin tocar nada", "Al minuto pasa sola a sin guía; a los 2 minutos vuelve a pitar y sale otra vez la barra, solo esa vez."],
+        [15, "«Volver a la ruta»", "Salen las tres opciones de adónde ir, el camino se dibuja azul a rayas y la siguiente vez recuerda la elección."],
+        [16, "Trazar la vuelta a mano", "La barra no tapa el botón «Usar»."],
+        [17, "Volver por delante", "Volver a la ruta más de 200 m por delante: «Vuelves a la ruta por el km X» y el tramo saltado en gris."],
+        [18, "Volver por detrás", "Lo hecho no retrocede y «Falta» se cuenta desde donde estás."],
+        [19, "«Seguir sin guía»", "No vuelve a pitar mientras sigues fuera; tras volver a la ruta y salirte otra vez, sí avisa."],
+        [20, "La barra en vertical y en horizontal", "En vertical, el panel y los botones suben; en horizontal la barra no tapa nada."],
+        [21, "En pausa no avisa", "Con la salida en pausa y fuera de la ruta, no avisa."],
+        [22, "Llegar con un tramo saltado", "«Has llegado» dice «(te saltaste un tramo)»."]] },
+      { g: "Resumen de la salida", items: [
+        [23, "Cifra «Fuera de ruta»", "Las veces y los km fuera parecen correctos."],
+        [24, "Ruta en violeta tenue", "La ruta original se distingue bien sobre el mapa real."],
+        [25, "Enlace a la ficha", "Tocar el nombre en «Con ruta «nombre»» abre su ficha."],
+        [26, "«Copiar resumen»", "Incluye la ruta y las veces fuera."]] },
+      { g: "Decisiones de Claude a valorar", valorar: true, items: [
+        [27, "200 m para tramo saltado", "Volver a la ruta más de 200 m por delante de donde te saliste cuenta como tramo saltado."],
+        [28, "Km fuera desde el principio de los 10 s", "Los km fuera de ruta del resumen se cuentan desde que empiezan los 10 s, no desde el aviso."],
+        [29, "Salirse yendo al inicio no cuenta", "Salirte del camino al inicio no suma en «Fuera de ruta» del resumen."],
+        [30, "Sin aviso en el camino de vuelta", "Si te desvías del camino de vuelta a la ruta, no avisa."]] },
+      { g: "Pendientes de antes", items: [
+        [31, "KML o KMZ de Google My Maps", "Importar uno real."],
+        [32, "«Compartir → Derrotero»", "Desde otra app, compartir un GPX, KML o KMZ con Derrotero."],
+        [33, "Arrastrar puntos con el dedo", "Al crear o editar una ruta."],
+        [34, "Horizontal con el menú a la izquierda", "Girar el móvil hacia el otro lado: que nada se tape."]] }
+    ]
+  };
+  var comp = leer("comprobar", { listas: {} }), vistaMejoras = "mejoras";
+  if (!comp.listas) comp.listas = {};
+  (function () {
+    var L = LISTA_COMPROBAR, g = comp.listas[L.id];
+    // Misma lista: se actualiza el texto (por si se corrige) y se conservan las marcas
+    comp.listas[L.id] = { id: L.id, version: L.version, fecha: L.fecha, titulo: L.titulo, grupos: L.grupos, marcas: g ? g.marcas : {}, vista: g ? g.vista : Date.now() };
+    guardar("comprobar", comp);
+  })();
+  function guardarComp() { guardar("comprobar", comp); pintarContador(); }
+  function listaActual() { return comp.listas[LISTA_COMPROBAR.id]; }
+  function itemsDe(l) { var r = []; l.grupos.forEach(function (g) { g.items.forEach(function (it) { r.push({ n: it[0], t: it[1], d: it[2], g: g.g, valorar: !!g.valorar }); }); }); return r; }
+  function cuentaComp(l) {
+    var c = { total: 0, ok: 0, falla: 0, sin: 0 };
+    itemsDe(l).forEach(function (it) { var m = l.marcas[it.n]; c.total++; if (!m) c.sin++; else if (m.e === "ok") c.ok++; else c.falla++; });
+    return c;
+  }
+  function sinProbar() { return cuentaComp(listaActual()).sin; }
+  function anteriores() {
+    return Object.keys(comp.listas).filter(function (k) { return k !== LISTA_COMPROBAR.id; }).map(function (k) { return comp.listas[k]; })
+      .sort(function (a, b) { return (b.vista || 0) - (a.vista || 0); });
+  }
+  function fechaLista(l) { var p = l.fecha.split("-"); return p[2] + "-" + p[1] + "-" + p[0]; }
+  function textoCopiarFallos(l) {
+    var its = itemsDe(l), f = its.filter(function (it) { var m = l.marcas[it.n]; return m && m.e === "falla"; }),
+      s = its.filter(function (it) { return !l.marcas[it.n]; }), c = cuentaComp(l);
+    var txt = "Comprobaciones de mi app Derrotero: lista «" + l.titulo + "» (" + fechaLista(l) + ")" + (l.id === LISTA_COMPROBAR.id ? "" : ", lista archivada") +
+      ". Para cada fallo, por su número, dime qué crees que pasa y cómo lo arreglarías.\n\n";
+    txt += f.length ? "FALLAN O HAY QUE CAMBIAR (" + f.length + "):\n" + f.map(function (it) {
+      var m = l.marcas[it.n];
+      return "Nº " + it.n + ". " + it.t + (it.valorar ? " (decisión a cambiar)" : "") + " [" + it.g + "]\nQué debía pasar: " + it.d + "\nNota: " + (m.nota ? m.nota : "(sin nota)");
+    }).join("\n\n") : "FALLAN: ninguno.";
+    if (s.length) txt += "\n\nSIN PROBAR (" + s.length + "):\n" + s.map(function (it) { return "Nº " + it.n + ". " + it.t; }).join("\n");
+    txt += "\n\nFuncionan: " + c.ok + " de " + c.total + ".";
+    return txt;
+  }
+  function copiarFallos(l, errSel) {
+    var c = cuentaComp(l);
+    if (!c.falla && !c.sin) { $(errSel).textContent = "No hay fallos ni puntos sin probar: todo funciona."; return; }
+    navigator.clipboard.writeText(textoCopiarFallos(l)).then(function () {
+      toast(c.falla ? (c.falla === 1 ? "1 fallo copiado" : c.falla + " fallos copiados") + (c.sin ? " y " + c.sin + " sin probar" : "") : c.sin + " sin probar copiados (ningún fallo)");
+    }).catch(function () { $(errSel).textContent = "No se ha podido copiar. Inténtalo otra vez."; });
+  }
+  function filaComp(it, m, soloVer) {
+    var cls = !m ? "" : (m.e === "ok" ? "funciona" : "falla");
+    var sub = !m ? it.d : (m.e === "ok" ? (it.valorar ? "Te vale" : "Funciona") : (it.valorar ? "Cambiar: " : "Falla: ") + (m.nota || "sin nota"));
+    return '<button class="fila-lista ' + cls + '" data-c="' + it.n + '"' + (soloVer ? ' data-solo="1"' : "") + '><span class="num">' + it.n + '</span><span class="t"><span class="n">' + esc(it.t) + '</span><span class="s">' + esc(sub) + '</span></span></button>';
+  }
+  function cuerpoLista(l, soloVer) {
+    var its = itemsDe(l), html = "", ok = [];
+    l.grupos.forEach(function (g) {
+      var filas = its.filter(function (it) { return it.g === g.g; }).filter(function (it) {
+        var m = l.marcas[it.n]; if (m && m.e === "ok") { ok.push(it); return false; } return true;
+      });
+      if (filas.length) html += '<div class="grupo">' + esc(g.g) + '</div>' + filas.map(function (it) { return filaComp(it, l.marcas[it.n], soloVer); }).join("");
+    });
+    if (!html) html = '<div class="vacio">Todo comprobado: funciona.</div>';
+    if (ok.length) html += '<div class="grupo">Ya funcionan (' + ok.length + ')</div>' + ok.map(function (it) { return filaComp(it, l.marcas[it.n], soloVer); }).join("");
+    return html;
+  }
+  function resumenLista(l) {
+    var c = cuentaComp(l);
+    return c.total + " puntos: " + c.ok + (c.ok === 1 ? " funciona, " : " funcionan, ") + c.falla + (c.falla === 1 ? " falla, " : " fallan, ") + c.sin + " sin probar.";
+  }
+  function pestanasMejoras() {
+    var np = pendientes().length, sp = sinProbar();
+    return '<div class="pestanas" role="tablist"><button role="tab" data-vm="mejoras" aria-selected="' + (vistaMejoras === "mejoras") + '">Mejoras' + (np ? " (" + np + ")" : "") + '</button>' +
+      '<button role="tab" data-vm="comprobar" aria-selected="' + (vistaMejoras === "comprobar") + '">Comprobar' + (sp ? " (" + sp + ")" : "") + '</button></div>';
+  }
+  function engancharPestanas() { $$("[data-vm]").forEach(function (b) { b.onclick = function () { if (vistaMejoras !== b.dataset.vm) { vistaMejoras = b.dataset.vm; pintarNotas(); $("#panel-cuerpo").scrollTop = 0; } }; }); }
+  function pintarComprobar(abrir) {
+    var l = listaActual(), ant = anteriores();
+    var html = pestanasMejoras() +
+      '<div class="comp-resumen"><b>' + esc(l.titulo) + '</b> (' + fechaLista(l) + ').<br>' + resumenLista(l) + '</div>' +
+      '<div class="chips"><button class="ok" id="cpf">Copiar fallos</button></div><div class="err" id="errc"></div>' +
+      cuerpoLista(l, false) +
+      (ant.length ? '<div class="grupo">Listas anteriores</div>' + ant.map(function (a) {
+        return '<button class="fila-lista hecha" data-ant="' + esc(a.id) + '"><span class="t"><span class="n">' + esc(a.titulo) + '</span><span class="s">' + fechaLista(a) + ". " + resumenLista(a) + '</span></span></button>';
+      }).join("") : "") +
+      '<span class="nota-aj">Toca un punto para decir si funciona; se puede cambiar después. «Copiar fallos» copia los que fallan, con su nota, y aparte los que quedan sin probar, para pegarlo en un chat.</span>';
+    var alAbrir = function () {
+      engancharPestanas();
+      $("#cpf").onclick = function () { copiarFallos(l, "#errc"); };
+      $$("[data-c]").forEach(function (b) { b.onclick = function () { hojaComp(+b.dataset.c); }; });
+      $$("[data-ant]").forEach(function (b) { b.onclick = function () { hojaAnterior(b.dataset.ant); }; });
+    };
+    if (abrir || panelAbierto !== "mejoras") abrirPanel("mejoras", "Mejoras", html, alAbrir); else repintarPanel(html, alAbrir);
+  }
+  function hojaComp(n) {
+    var l = listaActual(), it = itemsDe(l).filter(function (x) { return x.n === n; })[0]; if (!it) return;
+    var m = l.marcas[n];
+    var estado = !m ? "" : '<p class="pista">Marcado ' + fechaHora(m.t) + ": " + (m.e === "ok" ? (it.valorar ? "te vale" : "funciona") : (it.valorar ? "cambiar" : "falla") + (m.nota ? ". Nota: " + esc(m.nota) : "")) + '.</p>';
+    var html = '<h2>Nº ' + n + '. ' + esc(it.t) + '</h2><p>' + esc(it.d) + '</p>' + estado +
+      '<h3>' + (it.valorar ? "¿Te parece bien?" : "¿Funciona?") + '</h3>' +
+      '<div class="acciones"><button class="rojo" id="cf">' + (it.valorar ? "No, cambiarlo" : "No, falla") + '</button><button class="ok" id="co">' + (it.valorar ? "Sí, me vale" : "Sí, funciona") + '</button></div>' +
+      (m ? '<div class="acciones"><button id="cq">Quitar la marca (sin probar)</button></div>' : '<div class="acciones"><button id="cv">Volver</button></div>');
+    abrirHoja(html, "Mejoras", function () {
+      $("#co").onclick = function () { l.marcas[n] = { e: "ok", t: Date.now() }; guardarComp(); toast("Nº " + n + (it.valorar ? ": te vale" : ": funciona")); cerrarHoja(); pintarNotas(); };
+      $("#cf").onclick = function () { hojaFallo(n); };
+      if ($("#cq")) $("#cq").onclick = function () { delete l.marcas[n]; guardarComp(); toast("Nº " + n + ": sin probar"); cerrarHoja(); pintarNotas(); };
+      if ($("#cv")) $("#cv").onclick = cerrarHoja;
+    });
+  }
+  function hojaFallo(n) {
+    var l = listaActual(), it = itemsDe(l).filter(function (x) { return x.n === n; })[0], m = l.marcas[n];
+    var html = '<h2>Nº ' + n + '. ' + esc(it.t) + '</h2><p class="pista">' + esc(it.d) + '</p>' +
+      '<label class="f" for="cn">' + (it.valorar ? "¿Cómo lo quieres?" : "¿Qué ha pasado?") + '</label><textarea id="cn" rows="4" placeholder="Escribe o dicta con el micrófono del teclado">' + esc(m && m.nota ? m.nota : "") + '</textarea>' +
+      '<div class="acciones"><button id="cv2">Volver</button><button class="rojo" id="cg">' + (it.valorar ? "Guardar: cambiar" : "Guardar fallo") + '</button></div>';
+    abrirHoja(html, "Mejoras", function () {
+      $("#cv2").onclick = function () { hojaComp(n); };
+      $("#cg").onclick = function () {
+        l.marcas[n] = { e: "falla", nota: $("#cn").value.trim(), t: Date.now() }; guardarComp();
+        toast("Nº " + n + (it.valorar ? ": a cambiar" : ": falla")); cerrarHoja(); pintarNotas();
+      };
+    });
+  }
+  function hojaAnterior(id) {
+    var a = comp.listas[id]; if (!a) return;
+    var html = '<h2>' + esc(a.titulo) + '</h2><p class="pista">Lista archivada del ' + fechaLista(a) + '. ' + resumenLista(a) + ' Solo se puede consultar.</p>' +
+      '<div class="acciones"><button id="av">Volver</button><button class="ok" id="ac">Copiar fallos</button></div><div class="err" id="erra"></div>' +
+      '<div style="margin:8px -20px 0">' + cuerpoLista(a, true) + '</div>';
+    abrirHoja(html, "Mejoras", function () {
+      $("#av").onclick = cerrarHoja;
+      $("#ac").onclick = function () { copiarFallos(a, "#erra"); };
+      $$("#hoja [data-solo]").forEach(function (b) { b.style.cursor = "default"; });
+    });
+  }
   function pintarContador() {
-    var b = $("#btn-mejoras"), n = pendientes().length;
+    var b = $("#btn-mejoras"), np = pendientes().length, sp = sinProbar(), n = np + sp;
     var c = b.querySelector(".cnt"); if (c) c.remove();
     if (n) b.insertAdjacentHTML("beforeend", '<span class="cnt" aria-hidden="true">' + n + '</span>');
-    b.setAttribute("aria-label", n ? "Mejoras, " + n + " pendientes" : "Mejoras");
+    b.setAttribute("aria-label", n ? "Mejoras, " + np + (np === 1 ? " pendiente y " : " pendientes y ") + sp + " por comprobar" : "Mejoras");
   }
   function textoPos(n) { return n.pos ? n.pos.lat.toFixed(5) + ", " + n.pos.lng.toFixed(5) + " (±" + n.pos.acc + " m)" : "sin posición"; }
   function metaNota(n) {
@@ -3922,9 +4104,10 @@
     origenNotas = panelAbierto || resAbierto ? pantalla : "Mapa"; filtroNotas = "pendientes"; pintarNotas(true);
   }
   function pintarNotas(abrir) {
+    if (vistaMejoras === "comprobar") { pintarComprobar(abrir); return; }
     var lista = notas.filter(function (n) { return filtroNotas === "todas" || n.estado === "pendiente"; }).sort(function (a, b) { return b.fecha - a.fecha; });
     var np = pendientes().length;
-    var html =
+    var html = pestanasMejoras() +
       '<div class="caja"><label for="nt">Escribe o dicta una mejora</label><textarea id="nt" rows="2" placeholder="Ej.: el botón Topo tapa la escala"></textarea></div>' +
       '<div class="chips" style="justify-content:flex-end"><button class="ok" id="gn">Guardar mejora</button></div>' +
       '<div class="chips"><button data-v="pendientes" class="' + (filtroNotas === "pendientes" ? "sel" : "") + '">Pendientes (' + np + ')</button><button data-v="todas" class="' + (filtroNotas === "todas" ? "sel" : "") + '">Todas (' + notas.length + ')</button><button id="cpn">Copiar pendientes</button></div>' +
@@ -3934,6 +4117,7 @@
       }).join("") : '<div class="vacio">' + (filtroNotas === "todas" ? "Todavía no hay mejoras apuntadas." : "No hay mejoras pendientes.") + ' Escribe la primera arriba.</div>') +
       '<span class="nota-aj">Se guarda sola la fecha, la pantalla, la capa, si estabas grabando, tu posición y la versión. Toca una para editarla, cambiar su estado o borrarla.</span>';
     var alAbrir = function () {
+      engancharPestanas();
       $$(".chips [data-v]").forEach(function (b) { b.onclick = function () { filtroNotas = b.dataset.v; pintarNotas(); }; });
       $("#gn").onclick = function () {
         var v = $("#nt").value.trim();
