@@ -194,8 +194,38 @@
     background: var(--panel); color: var(--texto); border-radius: 14px; box-shadow: 0 2px 10px rgba(0,0,0,.35); padding: 8px 8px 8px 14px;
     display: flex; align-items: center; gap: 10px; font-family: var(--letra); font-size: 15px; max-width: calc(100vw - 24px); }
   #nav-elegir[hidden] { display: none; }
-  #nav-elegir button { border: none; border-radius: 10px; padding: 8px 12px; font-family: var(--letra); font-size: 15px; background: var(--boton, #E3E8EB); color: var(--texto); cursor: pointer; }
+  #nav-elegir button { border: none; border-radius: 10px; padding: 8px 12px; font-family: var(--letra); font-size: 15px; background: var(--chip); color: var(--texto); border: 1px solid var(--linea); cursor: pointer; }
   .rm.rm-dest { background: #6B3FD6; }
+  .seg.seg-col { flex-direction: column; }
+  .seg.seg-col button { border-bottom: 1px solid var(--linea); }
+  .seg.seg-col button:last-child { border-bottom: none; }
+  /* Parte 6: barra «Fuera de ruta» (tapa el resumen pequeño mientras está) */
+  #fuera { position: fixed; z-index: 5; left: 10px; right: 10px; bottom: calc(var(--m-abajo) + 6px); box-sizing: border-box;
+    background: var(--barra); color: var(--texto); border-radius: 16px; box-shadow: 0 -2px 12px rgba(0,0,0,.35); padding: 10px 10px 10px 14px;
+    font-family: var(--letra); border-left: 6px solid #D98A1E; }
+  #fuera[hidden] { display: none; }
+  body.editando #fuera, body.con-res #fuera { display: none; }   /* trazando la vuelta o viendo un resumen: no tapa sus botones */
+  /* En vertical la barra es más alta que el resumen pequeño: el panel de datos, Navegar y los botones redondos suben */
+  body.con-fuera:not(.horiz):not(.editando) #datos, body.con-fuera:not(.horiz):not(.editando) #navegar { bottom: calc(var(--m-abajo) + 66px + var(--sube-fuera, 0px)); }
+  body.con-fuera:not(.horiz):not(.editando) #botones { bottom: calc(var(--m-abajo) + 132px + var(--sube-fuera, 0px)); }
+  body.con-fuera:not(.horiz):not(.editando) #datos { max-height: calc(100% - var(--m-abajo) - 66px - var(--sube-fuera, 0px) - var(--sup) - 56px); }
+  /* En horizontal: entre el panel de datos (izquierda) y Navegar + resumen pequeño (derecha) */
+  body.horiz #fuera { left: calc(var(--m-izq) + 210px); right: calc(var(--m-der) + 262px); bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); padding: 8px 8px 8px 12px; }
+  body.horiz.menu-izq #fuera { left: calc(var(--m-izq) + 262px); right: calc(var(--m-der) + 210px); }
+  body.horiz #fuera .fu-t, body.horiz #fuera .fu-d { font-size: 17px; }
+  body.horiz #fuera .fu-s { margin: 0 0 6px; font-size: 13px; }
+  body.horiz #fuera .fu-bot button { font-size: 15px; min-height: 44px; padding: 0 6px; }
+  #fuera .fu-cab { display: flex; align-items: center; gap: 10px; }
+  #fuera .fu-t { font-size: 19px; font-weight: 700; flex: 1; }
+  #fuera .fu-d { display: flex; align-items: center; gap: 6px; font-size: 19px; font-weight: 700; color: #D98A1E; }
+  #fuera .fu-flecha { width: 30px; height: 30px; transition: transform .4s; }
+  #fuera .fu-s { font-size: 14px; color: var(--suave); margin: 2px 0 8px; }
+  #fuera .fu-bot { display: flex; gap: 8px; }
+  #fuera .fu-bot button { flex: 1; min-height: 48px; border: none; border-radius: 12px; font-family: var(--letra); font-size: 17px; font-weight: 600; cursor: pointer; background: var(--chip); color: var(--texto); border: 1px solid var(--linea); }
+  #fuera .fu-bot button.ok { background: #6B3FD6; color: #FFFFFF; border-color: transparent; }
+  .res-sub button.res-ruta { border: none; background: none; padding: 0; font: inherit; color: #6B3FD6; text-decoration: underline; cursor: pointer; }
+  :root[data-tema="oscuro"] .res-sub button.res-ruta { color: #B49BFF; }
+  .res-leyenda .ley-ruta { display: inline-block; width: 18px; height: 5px; border-radius: 3px; background: #6B3FD6; opacity: .45; vertical-align: middle; margin-right: 4px; }
   .ed-pto.ed-fijo { outline: 3px dashed #FFFFFF; outline-offset: 2px; }
   :root[data-tema="oscuro"] #res-falta { color: #B49BFF; }
   @media (prefers-color-scheme: dark) { :root:not([data-tema="claro"]) #res-falta { color: #B49BFF; } }
@@ -582,6 +612,11 @@
 </div>
 
 <div id="nav-elegir" hidden role="status"><span>Toca en la ruta el punto al que quieres ir</span><button id="nav-elegir-x">Cancelar</button></div>
+<div id="fuera" hidden role="alert">
+  <div class="fu-cab"><span class="fu-t" id="fu-t">Fuera de ruta</span><span class="fu-d"><svg class="fu-flecha" id="fu-flecha" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 L20 20 L12 15.5 L4 20 Z" fill="currentColor"/></svg><span id="fu-m">—</span></span></div>
+  <p class="fu-s" id="fu-s">La flecha apunta a la ruta.</p>
+  <div class="fu-bot"><button class="ok" id="fu-volver">Volver a la ruta</button><button id="fu-sin">Seguir sin guía</button></div>
+</div>
 <input type="file" id="imp-archivo" accept=".gpx,.kml,.kmz,application/gpx+xml,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz" hidden>
 <div id="atrapa" hidden></div>
 <section id="panel" hidden aria-labelledby="panel-titulo">
@@ -1333,6 +1368,7 @@
     var r = $("#res"); r.classList.remove("grande"); r.hidden = false; $("#res-chip").hidden = true;
     pintarHojaRes();
     try { crearMapaRes(); } catch (e) { $("#res-mapa").innerHTML = '<p class="pista" style="padding:70px 16px 0">No se pudo dibujar el mapa.</p>'; }
+    cargarRutaRes();
     if (recien && !$("#res-corta")) toast("Salida guardada");
   }
   function quitarResumen() {
@@ -1342,11 +1378,39 @@
     if (r && r.mapa) { try { r.mapa.remove(); } catch (e) {} }
     $("#res-mapa").innerHTML = "";
     if (!r) return;
-    if (r.irMapa) setTimeout(function () { verEnMapa(r.rec, r.puntos); }, 60);
+    if (r.irRuta) setTimeout(function () { fichaRuta(r.irRuta); }, 60);
+    else if (r.irMapa) setTimeout(function () { verEnMapa(r.rec, r.puntos); }, 60);
     else if (r.origen === "lista") setTimeout(pintarRutas, 0);
   }
   function cerrarResumen() { desenrollar(function () {}); }
 
+  // «Con ruta «nombre»»: se toca para ir a la ficha de la ruta (si ya no existe, «ruta borrada»)
+  function textoConRuta(rec) {
+    var fin = rec.nav.fase === "llegado" ? ' (completa)' : '';
+    if (res.ruta) return 'Con ruta <button class="res-ruta" id="res-ruta">«' + esc(rec.nav.nombre) + '»</button>' + fin;
+    if (res.ruta === null) return 'Con ruta «' + esc(rec.nav.nombre) + '» (ruta borrada)' + fin;
+    return 'Con ruta «' + esc(rec.nav.nombre) + '»' + fin;
+  }
+  // La ruta seguida, por debajo de la salida y muy tenue
+  function cargarRutaRes() {
+    var r0 = res, id = r0.rec.nav && r0.rec.nav.rutaId;
+    if (!id || !bd) return;
+    todasRutas().then(function (lista) {
+      if (res !== r0) return;
+      var r = lista.filter(function (x) { return x.id === id; })[0] || null;
+      res.ruta = r;
+      var sc = $("#res-cuerpo") ? $("#res-cuerpo").scrollTop : 0;
+      pintarHojaRes(); if ($("#res-cuerpo")) $("#res-cuerpo").scrollTop = sc;
+      if (r && res.mapa) {
+        var m = res.mapa, poner = function () {
+          if (m.getSource("ruta")) return;
+          m.addSource("ruta", { type: "geojson", data: { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: lineaRuta(r) } } });
+          m.addLayer({ id: "ruta", type: "line", source: "ruta", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#6B3FD6", "line-width": 6, "line-opacity": 0.35 } }, "sal-borde");
+        };
+        if (m.isStyleLoaded()) poner(); else m.once("load", poner);
+      }
+    }).catch(function () {});
+  }
   function pintarHojaRes() {
     var rec = res.rec, c = res.c, k = cifrasRes(rec, c);
     var cifra = function (v, n) { return '<div class="cifra"><div class="v">' + v + '</div><div class="n">' + n + '</div></div>'; };
@@ -1354,13 +1418,14 @@
     var dMax = c.serie.length ? c.serie[c.serie.length - 1][0] : 0;
     var pausas = puntosPausa(res.puntos).length;
     var ley = '<span><i class="rm rm-ini"></i>Inicio</span><span><i class="rm rm-fin"></i>Fin</span>' +
+      (res.ruta ? '<span><i class="ley-ruta"></i>Ruta original</span>' : '') +
       (c.paradas.length ? '<span><i class="rm-p">P</i>Parada de más de 8 min</span>' : '') +
       (pausas ? '<span><i class="rm rm-pausa"></i>Pausa</span>' : '') +
       (c.huecos ? '<span>- - - Hueco sin puntos</span>' : '');
     var html =
       '<div class="res-cab" id="res-cab"><div class="asa"><span></span></div>' +
         '<div class="res-tit"><h2 id="res-nombre">' + esc(rec.nombre) + '</h2><button class="redondo-p" id="res-lapiz" aria-label="Renombrar">' + ICR.lapiz + '</button></div>' +
-        '<p class="res-sub">' + fechaLarga(rec.inicio) + ' · ' + horaCorta(rec.inicio) + ' – ' + horaCorta(rec.fin || c.fin || rec.inicio) + ' · ' + (rec.nav ? 'Con ruta «' + esc(rec.nav.nombre) + '»' + (rec.nav.fase === "llegado" ? ' (completa)' : '') : 'Salida libre') + '</p>' +
+        '<p class="res-sub">' + fechaLarga(rec.inicio) + ' · ' + horaCorta(rec.inicio) + ' – ' + horaCorta(rec.fin || c.fin || rec.inicio) + ' · ' + (rec.nav ? textoConRuta(rec) : 'Salida libre') + '</p>' +
       '</div>' +
       '<div class="res-cuerpo" id="res-cuerpo">' +
         (corta ? '<div class="res-corta" id="res-corta"><p>Salida muy corta (menos de 200 m o 2 min). ¿Guardarla?</p>' +
@@ -1377,6 +1442,7 @@
           cifra((Math.round(c.bajada) ? "−" : "") + Math.round(c.bajada) + " m", "Bajada") +
           cifra(c.altMin === null ? "—" : Math.round(c.altMin) + "–" + Math.round(c.altMax), "Altitud (m)") +
           cifra(c.paradas.length ? c.paradas.length + " · " + minutos(k.tParadas) : "0", "Paradas &gt; 8 min") +
+          (rec.nav && typeof rec.nav.salidas === "number" ? cifra(rec.nav.salidas ? rec.nav.salidas + " · " + km(rec.nav.mFuera || 0) + " km" : "0", "Fuera de ruta") : "") +
         '</div>' +
         '<div class="res-leyenda">' + ley + '</div>' +
         (c.huecos ? '<p class="pista">Hay ' + c.huecos + (c.huecos === 1 ? ' hueco' : ' huecos') + ' sin puntos (pantalla apagada o sin GPS): se cuentan en línea recta y en el mapa salen con línea discontinua.</p>' : '') +
@@ -1389,6 +1455,7 @@
         '<button class="peligro" id="res-borrar">Borrar</button></div>';
     $("#res-hoja").innerHTML = html;
     $("#res-lapiz").onclick = renombrarRes;
+    if ($("#res-ruta")) $("#res-ruta").onclick = function () { res.irRuta = res.ruta; cerrarResumen(); };
     $("#res-guardar").onclick = function () { cerrarResumen(); };
     $("#res-borrar").onclick = borrarRes;
     if (corta) {
@@ -1564,6 +1631,10 @@
       "Velocidad media en movimiento: " + Math.round(k.vmedia) + " km/h · máxima: " + Math.round(c.vmax) + " km/h",
       "Desnivel: +" + Math.round(c.subida) + " m / −" + Math.round(c.bajada) + " m (orientativo)",
       "Paradas de más de 8 min: " + (c.paradas.length ? c.paradas.length + " (" + minutos(k.tParadas) + ")" : "ninguna")];
+    if (rec.nav) {
+      t.push("Con ruta «" + rec.nav.nombre + "»" + (rec.nav.fase === "llegado" ? " (completa)" : ""));
+      if (typeof rec.nav.salidas === "number") t.push("Fuera de ruta: " + (rec.nav.salidas ? rec.nav.salidas + (rec.nav.salidas === 1 ? " vez, " : " veces, ") + km(rec.nav.mFuera || 0) + " km" : "ninguna vez"));
+    }
     return t.join("\n");
   }
   function copiarTexto(t) {
@@ -1687,12 +1758,34 @@
   function filaGris(texto, fase, valor) { return '<button class="ajuste gris" data-fase="' + fase + '"><span>' + texto + '</span><span class="v">' + (valor || "") + '</span></button>'; }
   function interruptor(si) { return '<span class="interruptor' + (si ? " si" : "") + '" aria-hidden="true"></span>'; }
   var TEMAS = { movil: "Seguir al móvil", claro: "Claro", oscuro: "Oscuro" };
+  function textoAvisoFuera() { return fueraM() + " m · " + fueraSeg() + " s"; }
+  function hojaAvisoFuera() {
+    var m = fueraM(), s = fueraSeg();
+    abrirHoja('<h2>Aviso de salirse de la ruta</h2><p>Pita y vibra cuando llevas un rato seguido lejos de la ruta.</p>' +
+      '<label class="f">A más de</label><div class="seg">' + [30, 50, 75, 100].map(function (v) { return '<button data-fm="' + v + '">' + v + ' m</button>'; }).join("") + '</div>' +
+      '<label class="f">Durante</label><div class="seg">' + [5, 10, 20, 30].map(function (v) { return '<button data-fs="' + v + '">' + v + ' s</button>'; }).join("") + '</div>' +
+      '<p class="pista">De partida, 50 m durante 10 s (estimación sin probar). Se da por vuelto a la ruta a menos de 30 m.</p>' +
+      '<div class="acciones"><button class="ok" id="af-ok">Hecho</button></div>', "Aviso de salirse de la ruta", function () {
+      function marcar() {
+        $$("[data-fm]").forEach(function (b) { b.classList.toggle("sel", +b.dataset.fm === m); });
+        $$("[data-fs]").forEach(function (b) { b.classList.toggle("sel", +b.dataset.fs === s); });
+      }
+      marcar();
+      $$("[data-fm]").forEach(function (b) { b.onclick = function () { m = +b.dataset.fm; marcar(); }; });
+      $$("[data-fs]").forEach(function (b) { b.onclick = function () { s = +b.dataset.fs; marcar(); }; });
+      $("#af-ok").onclick = function () {
+        ajustes.fueraM = m; ajustes.fueraSeg = s; guardarAjustes(); cerrarHoja();
+        var v = $("#aj-fuera-v"); if (v) v.textContent = textoAvisoFuera();
+      };
+    });
+  }
   function abrirAjustes() {
     var html =
       '<div class="grupo">Mapa y navegación</div>' +
       filaAj("Clave de openrouteservice", claveOculta(), 'id="aj-clave"') +
       '<span class="nota-aj">Necesaria para que «Seguir camino» calcule el camino (con conexión).</span>' +
-      filaGris("Aviso de salirse de la ruta", "3", "50 m") +
+      filaAj("Aviso de salirse de la ruta", '<span id="aj-fuera-v">' + textoAvisoFuera() + '</span>', 'id="aj-fuera"') +
+      filaAj("Barra «Fuera de ruta» si no tocas nada", '<span id="aj-barra-v">' + ((ajustes.fueraBarra || "minuto") === "minuto" ? "Sin guía al minuto" : "Se queda") + '</span>', 'id="aj-barra"') +
       filaGris("Voz de los avisos", "3") +
       filaGris("Distancia del aviso de restricciones", "5") +
       filaGris("Avisar si el mapa descargado es antiguo", "4") +
@@ -1726,6 +1819,11 @@
     abrirPanel("ajustes", "Ajustes", html, function () {
       $("#aj-datos").onclick = function () { abrirEditor(tipoPanel()); };
       $("#aj-clave").onclick = abrirClave;
+      $("#aj-fuera").onclick = hojaAvisoFuera;
+      $("#aj-barra").onclick = function () {
+        ajustes.fueraBarra = (ajustes.fueraBarra || "minuto") === "minuto" ? "elegir" : "minuto"; guardarAjustes();
+        $("#aj-barra-v").textContent = ajustes.fueraBarra === "minuto" ? "Sin guía al minuto" : "Se queda";
+      };
       $("#aj-noche").onclick = function () {
         ajustes.nocturna = ajustes.nocturna === false; guardarAjustes();
         this.setAttribute("aria-checked", String(ajustes.nocturna));
@@ -1745,6 +1843,8 @@
         setTimeout(function () { SONIDOS.gpsVuelve(); toast("GPS recuperado"); }, 1300);
         setTimeout(function () { SONIDOS.bateria(2); toast("Batería al 40 % (y al 10 %)"); }, 2600);
         setTimeout(function () { SONIDOS.bateria(1); toast("Batería al 30 % y al 20 %"); }, 4000);
+        setTimeout(function () { SONIDOS.fuera(); toast("Fuera de ruta"); }, 5400);
+        setTimeout(function () { SONIDOS.llegada(); toast("Has llegado"); }, 6900);
       };
       $("#aj-tema").onclick = function () {
         var orden = ["movil", "claro", "oscuro"];
@@ -2376,7 +2476,7 @@
         mapa.getSource("nav").setData(vacio); mapa.getSource("acerc").setData(vacio);
         navMarcas.forEach(function (m) { m.remove(); }); navMarcas = []; return;
       }
-      if (!forzar && Math.abs(nav.prog - nav.dibujado) < 5 && (!nav.acerc || Math.abs(nav.acerc.prog - nav.acercDibujado) < 5)) return;
+      if (!forzar && Math.abs(nav.prog - nav.dibujado) < 5 && (!nav.acerc || Math.abs(nav.acerc.prog - nav.acercDibujado) < 5) && (!nav.vuelta || Math.abs(nav.vuelta.prog - nav.vuelta.dib) < 5)) return;
       nav.dibujado = nav.prog;
       var p = cortarLinea(nav.l, nav.a, nav.prog), f = [];
       if (p[0].length > 1) f.push({ type: "Feature", properties: { tipo: "hecho" }, geometry: { type: "LineString", coordinates: p[0] } });
@@ -2387,6 +2487,11 @@
         nav.acercDibujado = nav.acerc.prog;
         var q = cortarLinea(nav.acerc.l, nav.acerc.a, nav.acerc.prog)[1];
         if (q.length > 1) fa.push({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: q } });
+      }
+      if (nav.vuelta && nav.fase === "ruta") {
+        nav.vuelta.dib = nav.vuelta.prog;
+        var qv = cortarLinea(nav.vuelta.l, nav.vuelta.a, nav.vuelta.prog)[1];
+        if (qv.length > 1) fa.push({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: qv } });
       }
       mapa.getSource("acerc").setData({ type: "FeatureCollection", features: fa });
       if (navMarcas.destM !== (nav.destM || 0)) { navMarcas.forEach(function (m) { m.remove(); }); navMarcas = []; }
@@ -2406,6 +2511,7 @@
   }
   function estadoNav() {
     return { rutaId: nav.id, nombre: nav.nombre, total: nav.total, prog: nav.prog, fase: nav.fase, tRutaIni: nav.tRutaIni, tRuta: nav.tRuta || null, destM: nav.destM || 0, desde: nav.desde || 0,
+      salidas: nav.salidas || 0, mFuera: Math.round(nav.mFuera || 0), salto: !!nav.salto,
       acerc: nav.acerc ? { l: nav.acerc.l, prog: nav.acerc.prog, via: nav.acerc.via, pref: nav.acerc.pref, trazado: !!nav.acerc.trazado } : null };
   }
   function guardarNav(ya) {
@@ -2427,10 +2533,12 @@
     if (l.length < 2) { toast("Esta ruta no tiene trazado"); return; }
     var a = acumulado(l);
     nav = { id: r.id, nombre: r.nombre, l: l, a: a, total: a[a.length - 1], prog: 0, fase: "acerc", acerc: null, tRutaIni: null, tRuta: null,
-      vistoEn: Date.now(), anteriores: [], sitios: r.sitios || [], dibujado: -1, acercDibujado: -1, decidir: false };
+      vistoEn: Date.now(), anteriores: [], sitios: r.sitios || [], dibujado: -1, acercDibujado: -1, decidir: false,
+      salidas: 0, mFuera: 0, salto: false, fuera: null, lejos: null, vuelta: null, atras: null };
     if (est) {
       nav.prog = Math.min(est.prog || 0, nav.total); nav.fase = est.fase || "acerc"; nav.tRutaIni = est.tRutaIni || null; nav.tRuta = est.tRuta || null;
       nav.destM = est.destM || 0; nav.desde = est.desde || 0;
+      nav.salidas = est.salidas || 0; nav.mFuera = est.mFuera || 0; nav.salto = !!est.salto;
       if (est.acerc && est.acerc.l && est.acerc.l.length > 1) { var aa = acumulado(est.acerc.l); nav.acerc = { l: est.acerc.l, a: aa, total: aa[aa.length - 1], prog: est.acerc.prog || 0, via: est.acerc.via, pref: est.acerc.pref, trazado: !!est.acerc.trazado }; }
     }
     // Tiempos de las veces anteriores que se terminó esta ruta (para la hora de llegada)
@@ -2454,10 +2562,11 @@
   }
   function empezarRutaNav(m, directo) {
     nav.fase = "ruta"; nav.prog = m; nav.desde = m; nav.destM = 0; nav.tRutaIni = Date.now(); nav.acerc = null; nav.vistoEn = Date.now();
+    nav.salto = false; nav.atras = null; quitarFuera();
     dibujarNav(true); guardarNav(true); pintarGrabar();
     toast((directo ? "Ruta iniciada: " : (m > 50 ? "Entras en la ruta por el km " + km(m) + ": " : "Empieza la ruta: ")) + nav.nombre);
   }
-  function quitarNav() { nav = null; acabarElegirPunto(); dibujarNav(true); cambiaNav(); }
+  function quitarNav() { if (nav) quitarFuera(); nav = null; acabarElegirPunto(); dibujarNav(true); cambiaNav(); }
 
   // Cada posición del GPS
   function navPosicion(pos) {
@@ -2473,7 +2582,32 @@
       // Si el camino al inicio me deja más adelante en la ruta, al acabarlo vale cualquier punto de ella
       if (!e && nav.acerc && nav.acerc.total - nav.acerc.prog < 40) e = buscarEn(pt, nav.l, nav.a, 0, nav.total, 40);
       if (e) { empezarRutaNav(e.m, false); return; }
+      if (nav.acerc) {   // yendo al inicio por un camino (calculado o trazado): avisa si me salgo de él
+        var da = masCercano(pt, nav.acerc.l, nav.acerc.a).d;
+        if (nav.fuera) { if (da <= FUERA_VUELTA) { quitarFuera(); toast("De vuelta en el camino al inicio"); } else pintarFuera(pt); }
+        else if (!enPausaNav()) vigilarFuera(pt, da, ahora);
+      }
       dibujarNav(); guardarNav(); return;
+    }
+    // Fuera de ruta (parte 6): distancia a toda la ruta
+    var dr = masCercano(pt, nav.l, nav.a);
+    if (nav.fuera) {
+      sumarFuera(pt);
+      if (dr.d <= FUERA_VUELTA) volverEnRuta(dr);
+      else {
+        if (nav.vuelta) { var pv = buscarEn(pt, nav.vuelta.l, nav.vuelta.a, nav.vuelta.prog - 100, nav.vuelta.prog + NAV_VENTANA, NAV_ENGANCHE); if (pv && pv.m > nav.vuelta.prog) nav.vuelta.prog = pv.m; }
+        pintarFuera(pt, dr); dibujarNav(); guardarNav(); return;
+      }
+    } else if (!enPausaNav()) {
+      vigilarFuera(pt, dr.d, ahora);
+      if (nav.fuera) { dibujarNav(); guardarNav(); return; }
+    }
+    // Volví a la ruta por detrás de lo hecho: lo hecho no retrocede, pero sigo dónde estoy para «Falta»
+    if (nav.atras !== null && nav.atras !== undefined) {
+      var ra = buscarEn(pt, nav.l, nav.a, nav.atras - 100, nav.atras + NAV_VENTANA, NAV_ENGANCHE);
+      if (ra && ra.m > nav.atras) nav.atras = ra.m;
+      if (nav.atras >= nav.prog - 20) nav.atras = null;
+      else { nav.vistoEn = ahora; dibujarNav(); guardarNav(); return; }
     }
     var r = buscarEn(pt, nav.l, nav.a, nav.prog - 100, nav.prog + NAV_VENTANA, NAV_ENGANCHE);
     if (r) { nav.vistoEn = ahora; if (r.m > nav.prog) nav.prog = r.m; }
@@ -2488,14 +2622,191 @@
   function llegarNav() {
     nav.fase = "llegado"; nav.prog = nav.total;
     // El tiempo solo vale para «veces anteriores» si se hizo la ruta entera (desde el inicio)
-    nav.tRuta = nav.tRutaIni && (nav.desde || 0) <= 50 ? (Date.now() - nav.tRutaIni) / 1000 : null;
+    nav.tRuta = nav.tRutaIni && (nav.desde || 0) <= 50 && !nav.salto ? (Date.now() - nav.tRutaIni) / 1000 : null;
+    quitarFuera(); nav.atras = null;
     dibujarNav(true); guardarNav(true); pintarGrabar();
     SONIDOS.llegada(); if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
-    abrirHoja('<h2>Has llegado</h2><p>Final de «' + esc(nav.nombre) + '»: ' + km(nav.total) + ' km' + (nav.tRuta ? ' en ' + duracion(nav.tRuta) : '') + ((nav.desde || 0) > 50 ? ' (entraste por el km ' + km(nav.desde) + ')' : '') + '.</p>' +
+    abrirHoja('<h2>Has llegado</h2><p>Final de «' + esc(nav.nombre) + '»: ' + km(nav.total) + ' km' + (nav.tRuta ? ' en ' + duracion(nav.tRuta) : '') + ((nav.desde || 0) > 50 ? ' (entraste por el km ' + km(nav.desde) + ')' : '') + (nav.salto ? ' (te saltaste un tramo)' : '') + '.</p>' +
       '<div class="acciones"><button id="ll-seguir">Seguir grabando</button><button class="rojo" id="ll-term">Terminar la salida</button></div>', "Has llegado", function () {
       $("#ll-seguir").onclick = cerrarHoja;
       $("#ll-term").onclick = function () { cerrarHoja(); setTimeout(terminarGrabacion, 60); };
     });
+  }
+
+  // ---------- Fuera de ruta (0.3, parte 6) ----------
+  // Aviso: tras FUERA_SEG s seguidos a más de FUERA_M m (ajustables). Se da por vuelto a menos de 30 m (menos que el aviso,
+  // para que no salte y se quite yendo por el límite). Valores estimados, sin probar (decididos con Alejandro, 2026-11-27).
+  var FUERA_VUELTA = 30;           // m: de vuelta en la ruta
+  var FUERA_AUTO_MS = 60000;       // si no se toca nada, al minuto pasa sola a «Seguir sin guía» (ajustable: o se queda)
+  var FUERA_REPITE_MS = 120000;    // si sigo fuera y no he tocado nada, vuelve a pitar una vez a los 2 min
+  var FUERA_SALTO = 200;           // m: volver más de esto por delante de donde me salí = tramo saltado
+  function fueraM() { return ajustes.fueraM || 50; }
+  function fueraSeg() { return ajustes.fueraSeg || 10; }
+  function enPausaNav() { return !!(grab && grab.pausa); }
+  function vigilarFuera(pt, d, ahora) {
+    if (d <= fueraM()) { nav.lejos = null; return; }
+    if (!nav.lejos) { nav.lejos = { t: ahora, ult: pt, m: 0 }; return; }
+    var paso = distancia(nav.lejos.ult, pt); if (paso < 300) nav.lejos.m += paso; nav.lejos.ult = pt;
+    if (ahora - nav.lejos.t >= fueraSeg() * 1000) empezarFuera(pt, ahora);
+  }
+  function empezarFuera(pt, ahora) {
+    var enAcerc = nav.fase === "acerc";
+    nav.fuera = { t0: ahora, tBarra: ahora, m: nav.prog, ult: pt, tocado: false, repetido: false, sinGuia: false, auto: false, acerc: enAcerc };
+    if (!enAcerc) { nav.salidas = (nav.salidas || 0) + 1; nav.mFuera = (nav.mFuera || 0) + (nav.lejos ? nav.lejos.m : 0); }
+    nav.lejos = null;
+    avisarFuera();
+    mostrarBarraFuera(); pintarFuera(pt);
+    guardarNav(true);
+  }
+  function avisarFuera() {
+    SONIDOS.fuera(); if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
+  }
+  function sumarFuera(pt) {
+    if (!nav.fuera || nav.fuera.acerc) return;
+    var paso = distancia(nav.fuera.ult, pt); if (paso < 300) nav.mFuera = (nav.mFuera || 0) + paso;
+    nav.fuera.ult = pt;
+  }
+  function quitarFuera() { if (nav) { nav.fuera = null; nav.lejos = null; nav.vuelta = null; } $("#fuera").hidden = true; claseFuera(); }
+  function mostrarBarraFuera() {
+    var f = nav.fuera;
+    $("#fu-t").textContent = f.acerc ? "Fuera del camino al inicio" : "Fuera de ruta";
+    $("#fu-volver").textContent = f.acerc ? "Recalcular el camino" : "Volver a la ruta";
+    $("#fuera").hidden = false; claseFuera();
+  }
+  // Cuánto suben el panel de datos y los botones mientras se ve la barra (vertical)
+  function claseFuera() {
+    var b = $("#fuera"), vis = !b.hidden;
+    document.body.classList.toggle("con-fuera", vis);
+    if (vis) requestAnimationFrame(function () { document.body.style.setProperty("--sube-fuera", Math.max(0, b.offsetHeight - 52) + "px"); });
+  }
+  // Metros hasta la línea y flecha hacia ella (girada según el mapa)
+  function pintarFuera(pt, dr) {
+    if (!nav || !nav.fuera || $("#fuera").hidden) return;
+    var c = nav.fuera.acerc ? masCercanoPunto(pt, nav.acerc.l) : masCercanoPunto(pt, nav.l);
+    if (!c) return;
+    $("#fu-m").textContent = c.d >= 1000 ? km(c.d) + " km" : Math.round(c.d) + " m";
+    var rumbo = rumboA(pt, c.p) - (mapa ? mapa.getBearing() : 0);
+    $("#fu-flecha").style.transform = "rotate(" + Math.round(rumbo) + "deg)";
+    $("#fu-s").textContent = nav.vuelta ? "Camino de vuelta en azul: " + km(Math.max(0, nav.vuelta.total - nav.vuelta.prog)) + " km. La flecha apunta a la ruta." :
+      nav.fuera.acerc ? "La flecha apunta al camino al inicio." : "La flecha apunta a la ruta.";
+    claseFuera();
+  }
+  function masCercanoPunto(pt, l) {
+    var cl = Math.cos(pt.lat * Math.PI / 180), M = 111320, mejor = null;
+    for (var i = 0; i < l.length - 1; i++) {
+      var ax = (l[i][0] - pt.lng) * M * cl, ay = (l[i][1] - pt.lat) * M, dx = (l[i + 1][0] - l[i][0]) * M * cl, dy = (l[i + 1][1] - l[i][1]) * M;
+      var L2 = dx * dx + dy * dy, t = L2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)) : 0;
+      var px = ax + t * dx, py = ay + t * dy, d = Math.sqrt(px * px + py * py);
+      if (!mejor || d < mejor.d) mejor = { d: d, p: { lng: l[i][0] + t * (l[i + 1][0] - l[i][0]), lat: l[i][1] + t * (l[i + 1][1] - l[i][1]) } };
+    }
+    return mejor;
+  }
+  function rumboA(a, b) {
+    var f1 = a.lat * Math.PI / 180, f2 = b.lat * Math.PI / 180, dl = (b.lng - a.lng) * Math.PI / 180;
+    var y = Math.sin(dl) * Math.cos(f2), x = Math.cos(f1) * Math.sin(f2) - Math.sin(f1) * Math.cos(f2) * Math.cos(dl);
+    return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+  }
+  // De vuelta en la ruta (a menos de 30 m). Más adelante de donde me salí: entro por ese km y el tramo saltado queda en gris.
+  // Por detrás: lo hecho no retrocede y «Falta» se cuenta desde donde estoy.
+  function volverEnRuta(dr) {
+    var m = dr.m, salida = nav.fuera.m;
+    quitarFuera(); nav.vistoEn = Date.now();
+    if (m >= nav.total - NAV_LLEGADA) { nav.prog = Math.max(nav.prog, m); toast("De vuelta en la ruta"); return; }
+    if (m > salida + FUERA_SALTO) { nav.prog = m; nav.salto = true; nav.atras = null; toast("Vuelves a la ruta por el km " + km(m)); }
+    else if (m < nav.prog - FUERA_SALTO) { nav.atras = m; toast("De vuelta en la ruta, por detrás de lo hecho (km " + km(m) + ")"); }
+    else { if (m > nav.prog) nav.prog = m; toast("De vuelta en la ruta"); }
+    dibujarNav(true); guardarNav(true);
+  }
+  function seguirSinGuia(auto) {
+    if (!nav || !nav.fuera) return;
+    nav.fuera.sinGuia = true; if (!auto) nav.fuera.tocado = true; nav.fuera.auto = !!auto;
+    $("#fuera").hidden = true; claseFuera();
+    toast(nav.fuera.acerc ? "Sin guía: te aviso otra vez si, después de volver al camino, te sales" : "Sin guía: te aviso otra vez si, después de volver a la ruta, te sales");
+  }
+  // Cada segundo: pasa sola a «Seguir sin guía» al minuto (si así está en Ajustes) y repite el pitido a los 2 min si no se tocó nada
+  setInterval(function () {
+    if (!nav || !nav.fuera || enPausaNav()) return;
+    var f = nav.fuera, ahora = Date.now();
+    if (!f.tocado && !f.sinGuia && (ajustes.fueraBarra || "minuto") === "minuto" && ahora - f.tBarra >= FUERA_AUTO_MS) seguirSinGuia(true);
+    if (!f.tocado && !f.repetido && ahora - f.t0 >= FUERA_REPITE_MS) {
+      f.repetido = true; f.sinGuia = false; f.tBarra = ahora; avisarFuera(); mostrarBarraFuera();
+      var pt = posBuena(); if (pt) pintarFuera(pt);
+    }
+  }, 1000);
+  $("#fu-sin").addEventListener("click", function () { seguirSinGuia(false); });
+  $("#fu-volver").addEventListener("click", function () {
+    if (!nav || !nav.fuera) return;
+    nav.fuera.tocado = true;
+    if (nav.fuera.acerc) {   // yendo al inicio: camino nuevo desde aquí hasta el inicio (o el punto elegido)
+      var via = nav.acerc && !nav.acerc.trazado ? nav.acerc.via : (ajustes.acercVia || "caminos");
+      var pref = nav.acerc && !nav.acerc.trazado ? nav.acerc.pref : (ajustes.acercPref || "fastest");
+      quitarFuera(); calcularAcercamiento(via, pref); return;
+    }
+    hojaVolver();
+  });
+  // Punto de la ruta más cercano, solo por delante de «desde»
+  function masCercanoDesde(pt, desde) {
+    var cl = Math.cos(pt.lat * Math.PI / 180), M = 111320, mejor = null, l = nav.l, a = nav.a;
+    for (var i = 0; i < l.length - 1; i++) {
+      if (a[i + 1] < desde) continue;
+      var ax = (l[i][0] - pt.lng) * M * cl, ay = (l[i][1] - pt.lat) * M, dx = (l[i + 1][0] - l[i][0]) * M * cl, dy = (l[i + 1][1] - l[i][1]) * M;
+      var L2 = dx * dx + dy * dy, t = L2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)) : 0;
+      var m = a[i] + t * (a[i + 1] - a[i]);
+      if (m < desde) { t = (desde - a[i]) / ((a[i + 1] - a[i]) || 1); m = desde; }
+      var px = ax + t * dx, py = ay + t * dy, d = Math.sqrt(px * px + py * py);
+      if (!mejor || d < mejor.d) mejor = { d: d, m: m };
+    }
+    return mejor;
+  }
+  // «Volver a la ruta»: adónde (se recuerda la última elección), por dónde y cómo
+  function hojaVolver() {
+    if (!nav || !nav.fuera) return;
+    var donde = ajustes.volverA || "delante", via = ajustes.acercVia || "caminos", pref = ajustes.acercPref || "fastest";
+    abrirHoja('<div class="cab"><h2>Volver a la ruta</h2><button class="cerrar" id="vu-x" aria-label="Cerrar">×</button></div>' +
+      '<label class="f">Adónde</label><div class="seg seg-col"><button data-vd="delante">El más cercano por delante</button><button data-vd="cercano">El más cercano</button><button data-vd="salida">Donde me salí</button></div>' +
+      '<label class="f">Por dónde</label><div class="seg"><button data-via="caminos">Caminos y pistas</button><button data-via="carretera">Solo carretera</button></div>' +
+      '<label class="f">Cómo</label><div class="seg"><button data-pref="fastest">Más rápido</button><button data-pref="shortest">Más corto</button></div>' +
+      '<div class="acciones"><button class="ok" id="vu-calc">Calcular el camino</button></div>' +
+      '<div class="acciones"><button id="vu-trazar">Trazar yo el acercamiento</button></div>', "Volver a la ruta", function () {
+      function marcar() {
+        $$("[data-vd]").forEach(function (b) { b.classList.toggle("sel", b.dataset.vd === donde); });
+        $$("[data-via]").forEach(function (b) { b.classList.toggle("sel", b.dataset.via === via); });
+        $$("[data-pref]").forEach(function (b) { b.classList.toggle("sel", b.dataset.pref === pref); });
+      }
+      marcar();
+      $$("[data-vd]").forEach(function (b) { b.onclick = function () { donde = b.dataset.vd; marcar(); }; });
+      $$("[data-via]").forEach(function (b) { b.onclick = function () { via = b.dataset.via; marcar(); }; });
+      $$("[data-pref]").forEach(function (b) { b.onclick = function () { pref = b.dataset.pref; marcar(); }; });
+      $("#vu-x").onclick = cerrarHoja;
+      function destino() {
+        ajustes.volverA = donde; guardarAjustes();
+        var pt = posBuena(); if (!pt) { toast("Sin posición del GPS: no puedo calcular el camino"); return null; }
+        var m = donde === "salida" ? nav.fuera.m : donde === "cercano" ? masCercano(pt, nav.l, nav.a).m : masCercanoDesde(pt, nav.prog).m;
+        return { pt: pt, m: Math.min(m, Math.max(0, nav.total - NAV_LLEGADA - 20)) };
+      }
+      $("#vu-calc").onclick = function () {
+        var d = destino(); if (!d) return;
+        ajustes.acercVia = via; ajustes.acercPref = pref; guardarAjustes();
+        cerrarHoja(); calcularVuelta(d.pt, d.m, via, pref);
+      };
+      $("#vu-trazar").onclick = function () { var d = destino(); if (!d) return; trazarAcercamiento(d.m, function () {}, true); };
+    });
+  }
+  function calcularVuelta(pt, m, via, pref) {
+    var id = nav.id, dest = puntoEnRuta(m);
+    toast("Calculando el camino de vuelta a la ruta…");
+    pedirCamino(pt, dest, false, pref, via === "carretera" ? { options: { avoid_features: ["tracks"] } } : null).then(function (res) {
+      if (!nav || nav.id !== id || !nav.fuera || nav.fase !== "ruta") return;
+      if (!res.coords) { toast(res.fallo + ". Sigue la flecha o prueba otra opción"); mostrarBarraFuera(); return; }
+      ponerVuelta(unirPuntos(res.coords, pt, dest).map(function (c) { return [c[0], c[1]]; }), m);
+      toast("Camino de vuelta al km " + km(m) + ": " + km(nav.vuelta.total) + " km");
+    });
+  }
+  function ponerVuelta(l, m) {
+    var a = acumulado(l);
+    nav.vuelta = { l: l, a: a, total: a[a.length - 1], prog: 0, dib: -1, destM: m };
+    mostrarBarraFuera(); var pt = posBuena(); if (pt) pintarFuera(pt);
+    dibujarNav(true);
   }
 
   // ¿Cómo ir al inicio? Por caminos o solo carretera, más rápido o más corto (openrouteservice, con conexión)
@@ -2504,7 +2815,7 @@
     if (typeof destM !== "number") destM = nav.destM || 0;
     var dest = puntoEnRuta(destM), pt = posBuena(), d = pt ? distancia(pt, dest) : null;
     var titulo = destM > 0 ? "Ir al km " + km(destM) + " de la ruta" : "Ir al inicio";
-    function fijar() { nav.destM = destM; nav.fase = "acerc"; nav.acerc = null; dibujarNav(true); guardarNav(true); pintarGrabar(); }
+    function fijar() { quitarFuera(); nav.destM = destM; nav.fase = "acerc"; nav.acerc = null; dibujarNav(true); guardarNav(true); pintarGrabar(); }
     var via = ajustes.acercVia || "caminos", pref = ajustes.acercPref || "fastest";
     abrirHoja('<div class="cab"><h2>' + titulo + '</h2><button class="cerrar" id="ii-x" aria-label="Cerrar">×</button></div>' +
       '<p>' + (d !== null ? 'Estás a ' + km(d) + ' km en línea recta ' + (destM > 0 ? 'de ese punto de' : 'del inicio de') + ' «' + esc(nav.nombre) + '».' : (destM > 0 ? 'Punto elegido de' : 'Inicio de') + ' «' + esc(nav.nombre) + '».') + '</p>' +
@@ -2540,6 +2851,7 @@
       if (!res.coords) { toast(res.fallo + ". Sigue sin guía o prueba otra opción («Ruta» → «Cómo ir al inicio»)"); return; }
       var l = unirPuntos(res.coords, pt, ini).map(function (c) { return [c[0], c[1]]; }), a = acumulado(l);
       nav.acerc = { l: l, a: a, total: a[a.length - 1], prog: 0, via: via, pref: pref };
+      quitarFuera();
       dibujarNav(true); guardarNav(true); pintarGrabar();
       toast((nav.destM > 0 ? "Camino al punto elegido: " : "Camino al inicio: ") + km(nav.acerc.total) + " km (" + (pref === "fastest" ? "más rápido" : "más corto") + (via === "carretera" ? ", solo carretera" : ", por caminos") + ")");
     });
@@ -2549,7 +2861,7 @@
   function faltaNav() {
     if (!nav) return null;
     if (nav.fase === "llegado") return 0;
-    if (nav.fase === "ruta") return nav.total - nav.prog;
+    if (nav.fase === "ruta") return nav.total - (nav.atras !== null && nav.atras !== undefined ? nav.atras : nav.prog);
     var f = nav.total - (nav.destM || 0);
     if (nav.acerc) f += Math.max(0, nav.acerc.total - nav.acerc.prog);
     else { var pt = posBuena(); if (pt) f += distancia(pt, inicioNav()); }
@@ -2671,10 +2983,12 @@
   }
   function hojaNavActiva() {
     var estado = nav.fase === "llegado" ? "Has llegado al final." :
-      nav.fase === "ruta" ? "Vas por el km " + km(nav.prog) + " de " + km(nav.total) + " · falta " + km(nav.total - nav.prog) + " km" + ((nav.desde || 0) > 50 ? " (entraste por el km " + km(nav.desde) + ")" : "") + "." :
+      nav.fase === "ruta" && nav.fuera ? "Fuera de la ruta (te saliste en el km " + km(nav.fuera.m) + ")" + (nav.vuelta ? ", con camino de vuelta." : ".") :
+      nav.fase === "ruta" ? "Vas por el km " + km(nav.atras !== null && nav.atras !== undefined ? nav.atras : nav.prog) + " de " + km(nav.total) + " · falta " + km(faltaNav()) + " km" + ((nav.desde || 0) > 50 ? " (entraste por el km " + km(nav.desde) + ")" : "") + "." :
       (nav.destM > 0 ? "Yendo al km " + km(nav.destM) + " de la ruta" : "Yendo al inicio") + (nav.acerc ? " por el camino " + (nav.acerc.trazado ? "trazado" : "calculado") + " (" + km(Math.max(0, nav.acerc.total - nav.acerc.prog)) + " km)." : " sin guía.");
     abrirHoja('<div class="cab"><h2>' + esc(nav.nombre) + '</h2><button class="cerrar" id="na-x" aria-label="Cerrar">×</button></div>' +
       '<p class="pista">' + estado + '</p>' +
+      (nav.fuera && !nav.fuera.acerc ? '<div class="acciones"><button class="ok" id="na-volver">Volver a la ruta</button></div>' : '') +
       '<div class="acciones"><button class="ok" id="na-ver">Ver la ruta entera</button></div>' +
       (nav.fase === "acerc" ? '<div class="acciones"><button id="na-ini">' + (nav.destM > 0 ? 'Cómo ir al punto elegido' : 'Cómo ir al inicio') + '</button></div>' : '') +
       (nav.fase !== "llegado" ? '<div class="acciones"><button id="na-punto">Ir a un punto de la ruta</button></div>' : '') +
@@ -2691,6 +3005,7 @@
         });
       };
       if ($("#na-ini")) $("#na-ini").onclick = function () { hojaIrInicio(); };
+      if ($("#na-volver")) $("#na-volver").onclick = function () { nav.fuera.tocado = true; hojaVolver(); };
       if ($("#na-punto")) $("#na-punto").onclick = function () { desenrollar(empezarElegirPunto); };
       $("#na-otra").onclick = function () { hojaNavegar(true); };
       $("#na-dejar").onclick = function () {
@@ -2735,7 +3050,7 @@
     });
   });
   // Trazar yo el acercamiento: pantalla de crear ruta con dos puntos fijos (mi posición y adonde voy)
-  function trazarAcercamiento(destM, fijar) {
+  function trazarAcercamiento(destM, fijar, vuelta) {
     var pt = posBuena();
     if (!pt) { toast("Sin posición del GPS: no puedo empezar el acercamiento"); return; }
     if (ed) {
@@ -2748,7 +3063,7 @@
     }
     fijar();
     var dest = puntoEnRuta(destM);
-    ed = { acerc: { destM: destM, rutaId: nav.id }, puntos: [{ lng: pt.lng, lat: pt.lat }, { lng: dest.lng, lat: dest.lat }], tramos: [nuevoTramo("camino")], modo: "camino" };
+    ed = { acerc: { destM: destM, rutaId: nav.id, vuelta: !!vuelta }, puntos: [{ lng: pt.lng, lat: pt.lat }, { lng: dest.lng, lat: dest.lat }], tramos: [nuevoTramo("camino")], modo: "camino" };
     edHist = [];
     desenrollar(function () {
       mostrarEditor();
@@ -2766,8 +3081,14 @@
     var l = [];
     ed.tramos.forEach(function (t) { t.coords.forEach(function (c, k) { if (k === 0 && l.length) { var u = l[l.length - 1]; if (u[0] === c[0] && u[1] === c[1]) return; } l.push([c[0], c[1]]); }); });
     var ac = acumulado(l);
+    if (a.vuelta) {   // camino de vuelta a la ruta trazado a mano: la ruta sigue donde iba
+      if (nav.fase === "ruta" && nav.fuera) ponerVuelta(l, a.destM);
+      trasAtras = function () { terminarEditor(); cerrarEditor(function () { pintarBotonRutas(); centrar(); toast(nav && nav.vuelta ? "Camino de vuelta trazado: " + km(nav.vuelta.total) + " km" : "Ya estás en la ruta: camino de vuelta descartado"); }); };
+      history.back(); return;
+    }
     nav.destM = a.destM; nav.fase = "acerc";
     nav.acerc = { l: l, a: ac, total: ac[ac.length - 1], prog: 0, via: "trazado", pref: null, trazado: true };
+    quitarFuera();
     dibujarNav(true); guardarNav(true); pintarGrabar();
     trasAtras = function () {
       terminarEditor();
@@ -3188,7 +3509,8 @@
     gpsPerdido: function () { tono(880, 0, 0.16); tono(587, 0.2, 0.28); },     // dos notas que bajan
     gpsVuelve: function () { tono(587, 0, 0.16); tono(880, 0.2, 0.28); },      // las mismas, subiendo
     bateria: function (n) { for (var i = 0; i < n; i++) tono(523, i * 0.22, 0.12, 0.3); },  // más grave y suave
-    llegada: function () { tono(523, 0, 0.14); tono(659, 0.17, 0.14); tono(784, 0.34, 0.34); }   // tres notas que suben
+    llegada: function () { tono(523, 0, 0.14); tono(659, 0.17, 0.14); tono(784, 0.34, 0.34); },  // tres notas que suben
+    fuera: function () { tono(740, 0, 0.12); tono(740, 0.18, 0.12); tono(494, 0.36, 0.38); }      // dos iguales y una grave: fuera de ruta
   };
 
   // GPS: «sin GPS» tras 20 s sin una lectura buena (precisión ≤ 50 m). Estimaciones mías, a ajustar.
