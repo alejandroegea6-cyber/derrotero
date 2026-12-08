@@ -336,6 +336,9 @@
   .fila-lista .num { flex: none; min-width: 34px; font-size: 15px; font-weight: 700; color: var(--suave); }
   .fila-lista.falla .num { color: var(--rojo); }
   .comp-resumen { padding: 2px 18px 8px; font-size: 16px; line-height: 1.35; }
+  .caja.expo { margin: 4px 12px 10px; padding: 12px 14px; border: 1px solid var(--linea); border-radius: 14px; background: var(--chip); }   /* 0.3, parte 8 */
+  .caja.expo .s { display: block; font-size: 14px; color: var(--suave); margin-top: 3px; line-height: 1.3; }
+  .caja.expo .seg button { min-height: 40px; font-size: 16px; }
   .vacio { color: var(--suave); font-size: 17px; padding: 14px 18px; line-height: 1.35; }
 
   .grupo { padding: 14px 18px 4px; font-size: 14px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--suave); }
@@ -1679,7 +1682,7 @@
       $("#si").onclick = function () {
         var n = $("#nom").value.trim();
         if (!n) { $("#err").textContent = "Ponle un nombre."; return; }
-        rec.nombre = n;
+        rec.nombre = n; rec.mod = Date.now();
         guardarRec(rec).then(function () {
           if (res && res.rec === rec) $("#res-nombre").textContent = n;
           if (vistaId === rec.id) $("#ind-vista").textContent = "Viendo: " + n + "  ✕";
@@ -2407,7 +2410,7 @@
   function guardarEdicion(c) {
     if (!hayCambios()) { salirEdicion("Sin cambios"); return; }
     var cifras = '<p class="pista">' + km(c.dist) + ' km · +' + Math.round(c.subida) + ' m' + (c.sinAlt ? ' (aprox.: los tramos rectos no traen altitud)' : '') + (c.fallos ? '. ' + c.fallos + ' tramo(s) en línea recta porque no se encontró camino.' : '') + '</p>';
-    function datos() { return { puntos: ed.puntos, tramos: ed.tramos.map(function (t) { return { modo: t.modo, tipo: t.tipo, coords: t.coords }; }), sitios: ed.sitios || [], dist: c.dist, subida: c.subida, bajada: c.bajada }; }
+    function datos() { return { mod: Date.now(), puntos: ed.puntos, tramos: ed.tramos.map(function (t) { return { modo: t.modo, tipo: t.tipo, coords: t.coords }; }), sitios: ed.sitios || [], dist: c.dist, subida: c.subida, bajada: c.bajada }; }
     function fin(r, msg) {
       guardarRuta(r).then(function () {
         if (vistaId === "ruta:" + r.id) mapaListo.then(function () { mapa.getSource("ruta").setData(geoRuta(r)); });
@@ -2476,7 +2479,7 @@
       $("#fr-ren").onclick = function () {
         abrirHoja('<h2>Renombrar ruta</h2><input type="text" id="rn-n" maxlength="80" value="' + esc(r.nombre) + '"><div class="acciones"><button id="rn-no">Cancelar</button><button class="ok" id="rn-si">Guardar</button></div>', "Renombrar ruta", function () {
           $("#rn-no").onclick = cerrarHoja;
-          $("#rn-si").onclick = function () { var n = $("#rn-n").value.trim(); if (n) { r.nombre = n; guardarRuta(r).then(function () { cerrarHoja(); pintarRutas(); }); } };
+          $("#rn-si").onclick = function () { var n = $("#rn-n").value.trim(); if (n) { r.nombre = n; r.mod = Date.now(); guardarRuta(r).then(function () { cerrarHoja(); pintarRutas(); }); } };
         });
       };
       $("#fr-borrar").onclick = function () {
@@ -3998,7 +4001,7 @@
   // La lista viene escrita en cada versión publicada. Las marcas se guardan por lista;
   // al llegar una versión con otra lista, la anterior queda archivada (solo consulta).
   var LISTA_COMPROBAR = {
-    id: "0.3-parte6", version: "0.3", fecha: "2026-11-30", titulo: "Versión 0.3: navegar (5a y 5b), fuera de ruta (parte 6) y retoques (parte 7)",
+    id: "0.3-parte6", version: "0.3", fecha: "2026-11-30", titulo: "Versión 0.3: navegar (5a y 5b), fuera de ruta (parte 6), retoques (parte 7) y enviar a Claude (parte 8)",
     grupos: [
       { g: "En casa, antes de salir", items: [
         [1, "Probar los pitidos", "Ajustes → Probar los pitidos: batería, fuera de ruta (dos notas iguales y una grave) y llegada."],
@@ -4058,7 +4061,19 @@
         [46, "Horizontal: Iniciar y Navegar al lado de Acciones", "En horizontal no caben encima de Acciones: van a su izquierda (a la derecha con el menú a la izquierda)."],
         [47, "Horizontal con el menú a la izquierda: panel arriba a la derecha", "Para no chocar con Acciones, Iniciar y Navegar, que van en esa esquina."],
         [48, "Cuándo cuenta como arrancar", "5 s a 3 km/h o más después de haber estado parado al menos 5 s (un semáforo o un cruce cuentan)."],
-        [49, "Iniciar ya no sale en Acciones", "El desplegable empieza por «Navegar una ruta». Al terminar, la hoja recuerda que manteniendo pulsado se pausa."]] }
+        [49, "Iniciar ya no sale en Acciones", "El desplegable empieza por «Navegar una ruta». Al terminar, la hoja recuerda que manteniendo pulsado se pausa."]] },
+      { g: "Enviar a Claude (parte 8)", items: [
+        [50, "Preparar con «Todo»", "En Comprobar → Enviar a Claude, elegir «Todo» y «Preparar archivo»: sale «Archivo listo» con el nombre, el tamaño y cuántas salidas, rutas y mejoras lleva."],
+        [51, "Enviar a Drive", "«Enviar» → Drive → carpeta «Desde el móvil»: el archivo llega al ordenador."],
+        [52, "Enviar a la app de Claude", "«Enviar» → Claude: el archivo se adjunta en un chat del proyecto."],
+        [53, "Descargar al móvil", "«Descargar al móvil (.zip)»: el archivo queda en Descargas."],
+        [54, "Último envío", "Después de enviar o descargar sale la fecha del último envío. Si cancelas Compartir, no cambia."],
+        [55, "«Lo nuevo»", "Tras un envío, apunta una mejora o graba una salida corta y prepara con «Lo nuevo»: va solo lo nuevo (y todas las mejoras pendientes)."]] },
+      { g: "Decisiones de Claude en la parte 8", valorar: true, items: [
+        [56, "Dos pasos: Preparar y después Enviar", "Chrome no deja abrir Compartir si pasa un rato desde el toque, y juntar los datos puede tardar."],
+        [57, "En «Lo nuevo» van siempre las pendientes y Comprobar entero", "Las mejoras pendientes y la lista de Comprobar van siempre completas; las salidas y las rutas, solo las nuevas o cambiadas."],
+        [58, "Si no deja compartir el .zip, se manda un .txt", "Un solo texto con lo mismo, sin los GPX de las salidas (sus puntos van en el CSV). El .zip se puede descargar igual."],
+        [59, "La salida sin terminar no va", "Una salida grabando o en pausa no se envía hasta terminarla."]] }
     ]
   };
   var comp = leer("comprobar", { listas: {} }), vistaMejoras = "mejoras";
@@ -4135,13 +4150,14 @@
     var html = pestanasMejoras() +
       '<div class="comp-resumen"><b>' + esc(l.titulo) + '</b> (' + fechaLista(l) + ').<br>' + resumenLista(l) + '</div>' +
       '<div class="chips"><button class="ok" id="cpf">Copiar fallos</button></div><div class="err" id="errc"></div>' +
+      bloqueExpo() +
       cuerpoLista(l, false) +
       (ant.length ? '<div class="grupo">Listas anteriores</div>' + ant.map(function (a) {
         return '<button class="fila-lista hecha" data-ant="' + esc(a.id) + '"><span class="t"><span class="n">' + esc(a.titulo) + '</span><span class="s">' + fechaLista(a) + ". " + resumenLista(a) + '</span></span></button>';
       }).join("") : "") +
       '<span class="nota-aj">Toca un punto para decir si funciona; se puede cambiar después. «Copiar fallos» copia los que fallan, con su nota, y aparte los que quedan sin probar, para pegarlo en un chat.</span>';
     var alAbrir = function () {
-      engancharPestanas();
+      engancharPestanas(); engancharExpo();
       $("#cpf").onclick = function () { copiarFallos(l, "#errc"); };
       $$("[data-c]").forEach(function (b) { b.onclick = function () { hojaComp(+b.dataset.c); }; });
       $$("[data-ant]").forEach(function (b) { b.onclick = function () { hojaAnterior(b.dataset.ant); }; });
@@ -4185,6 +4201,248 @@
       $("#av").onclick = cerrarHoja;
       $("#ac").onclick = function () { copiarFallos(a, "#erra"); };
       $$("#hoja [data-solo]").forEach(function (b) { b.style.cursor = "default"; });
+    });
+  }
+  // ---------- Enviar los datos a Claude (0.3, parte 8) ----------
+  // Un archivo .zip con: resumen.md, comprobar.md, mejoras.md, datos.json, salidas (CSV con todos los puntos y GPX) y rutas (GPX).
+  // «Lo nuevo»: salidas y rutas nuevas o cambiadas desde el último envío; de las mejoras, las pendientes y las cambiadas; Comprobar, siempre entero.
+  // Dos pasos: «Preparar» lo junta y «Enviar» lo comparte. Así el menú Compartir sale con el toque (Chrome no lo deja abrir tras una espera larga).
+  var expo = leer("exportado", null), expoModo = "nuevo", expoListo = null;
+  function dos(n) { return String(n).padStart(2, "0"); }
+  function sello(ms) { var d = new Date(ms); return d.getFullYear() + "-" + dos(d.getMonth() + 1) + "-" + dos(d.getDate()) + "_" + dos(d.getHours()) + dos(d.getMinutes()); }
+  function limpioNombre(t) { return String(t || "").normalize("NFC").replace(/[^\p{L}\p{N} ._-]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60).replace(/[ .]+$/, ""); }
+  function escX(t) { return String(t).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" }[c]; }); }
+  function num(v, d) { return v === null || v === undefined || isNaN(v) ? null : +(+v).toFixed(d); }
+  function tamano(b) { return b < 1048576 ? Math.max(1, Math.round(b / 1024)) + " KB" : (b / 1048576).toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " MB"; }
+  function textoExpo(e) { return e ? fechaHora(e.t) + " (" + (e.modo === "todo" ? "todo" : "lo nuevo") + ")" : "nunca"; }
+
+  // Cifras de una salida (las mismas cuentas que el resumen de la app)
+  function cifrasSalida(rec, c) {
+    var pausa = (rec.pausas || []).reduce(function (s, p) { return s + Math.max(0, (p.fin || rec.fin || p.ini) - p.ini); }, 0) / 1000;
+    var total = rec.fin && rec.inicio ? (rec.fin - rec.inicio) / 1000 : 0;
+    return { distancia_m: Math.round(c.dist), duracion_s: Math.round(total), pausa_s: Math.round(pausa), en_movimiento_s: Math.round(c.tMov),
+      vel_media_mov_kmh: c.tMov > 0 ? num(c.dist / c.tMov * 3.6, 1) : null, vel_max_kmh: num(c.vmax, 1),
+      alt_min_m: num(c.altMin, 0), alt_max_m: num(c.altMax, 0), subida_m: Math.round(c.subida), bajada_m: Math.round(c.bajada),
+      huecos: c.huecos, paradas_mas_8min: c.paradas.length, paradas_s: Math.round(c.paradas.reduce(function (s, p) { return s + p.seg; }, 0)) };
+  }
+  function csvPuntos(pts) {
+    return "hora_utc,t_ms,lat,lng,alt_m,precision_m,vel_kmh,tramo,tras\n" + pts.map(function (p) {
+      return [new Date(p.t).toISOString(), p.t, p.lat.toFixed(6), p.lng.toFixed(6), p.alt === null ? "" : p.alt.toFixed(1), Math.round(p.acc),
+        p.vel === null ? "" : (p.vel * 3.6).toFixed(2), p.seg, p.tras || ""].join(",");
+    }).join("\n") + "\n";
+  }
+  function gpxCab(nombre, t) {
+    return '<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Derrotero ' + VERSION_APP + '" xmlns="http://www.topografix.com/GPX/1/1">\n' +
+      '<metadata><name>' + escX(nombre) + '</name><time>' + new Date(t).toISOString() + '</time></metadata>\n';
+  }
+  function gpxSalida(rec, pts) {   // solo los puntos con buena precisión, un tramo por cada corte (pausa o hueco)
+    var x = gpxCab(rec.nombre, rec.inicio) + '<trk><name>' + escX(rec.nombre) + '</name>\n', seg = null;
+    pts.forEach(function (p) {
+      if (p.acc > PRECISION_MAX) return;
+      if (p.seg !== seg) { if (seg !== null) x += '</trkseg>\n'; x += '<trkseg>\n'; seg = p.seg; }
+      x += '<trkpt lat="' + p.lat.toFixed(6) + '" lon="' + p.lng.toFixed(6) + '">' + (p.alt === null ? "" : '<ele>' + p.alt.toFixed(1) + '</ele>') + '<time>' + new Date(p.t).toISOString() + '</time></trkpt>\n';
+    });
+    if (seg !== null) x += '</trkseg>\n';
+    return x + '</trk>\n</gpx>\n';
+  }
+  function gpxRuta(r) {
+    var x = gpxCab(r.nombre, r.creada || Date.now());
+    (r.sitios || []).forEach(function (s) {
+      x += '<wpt lat="' + s.lat.toFixed(6) + '" lon="' + s.lng.toFixed(6) + '">' + (s.nombre ? '<name>' + escX(s.nombre) + '</name>' : '') + (s.nota ? '<desc>' + escX(s.nota) + '</desc>' : '') + '</wpt>\n';
+    });
+    x += '<trk><name>' + escX(r.nombre) + '</name>\n';
+    (r.tramos || []).forEach(function (t) {
+      if (!t.coords || t.coords.length < 2) return;
+      x += '<trkseg>\n' + t.coords.map(function (c) { return '<trkpt lat="' + c[1].toFixed(6) + '" lon="' + c[0].toFixed(6) + '">' + (c.length > 2 && c[2] !== null ? '<ele>' + (+c[2]).toFixed(1) + '</ele>' : '') + '</trkpt>'; }).join("\n") + '\n</trkseg>\n';
+    });
+    return x + '</trk>\n</gpx>\n';
+  }
+  function nombreUnico(base, usados) { var n = base, k = 2; while (usados[n.toLowerCase()]) n = base + " " + k++; usados[n.toLowerCase()] = 1; return n; }
+
+  function mdComprobar(desde) {
+    var nuevo = function (m) { return desde && m && m.t > desde ? " (nuevo)" : ""; };
+    function lista(l, actual) {
+      var its = itemsDe(l), c = cuentaComp(l), f = [], v = [], s = [], ok = [];
+      its.forEach(function (it) { var m = l.marcas[it.n]; if (!m) s.push(it); else if (m.e === "ok") ok.push(it); else if (it.valorar) v.push(it); else f.push(it); });
+      var dec = its.filter(function (it) { return it.valorar; });
+      var x = "## " + (actual ? "Lista actual" : "Lista anterior") + ": " + l.titulo + " (" + fechaLista(l) + ", id " + l.id + ")\n\n" +
+        "- Puntos: " + c.total + ". Funcionan o te valen: " + c.ok + ". Fallan: " + f.length + ". Decisiones a cambiar: " + v.length + ". Sin probar: " + c.sin + ".\n" +
+        (dec.length ? "- Decisiones de Claude: " + dec.length + " (aprobadas " + dec.filter(function (it) { var m = l.marcas[it.n]; return m && m.e === "ok"; }).length + ").\n" : "") + "\n";
+      function bloque(tit, arr, largo) {
+        if (!arr.length) return "";
+        return "### " + tit + " (" + arr.length + ")\n\n" + arr.map(function (it) {
+          var m = l.marcas[it.n];
+          return "- Nº " + it.n + ". " + it.t + " [" + it.g + "]" + (m ? " — " + fechaHora(m.t) + nuevo(m) : "") +
+            (largo ? "\n  - Qué debía pasar: " + it.d + "\n  - Nota: " + (m && m.nota ? m.nota : "(sin nota)") : "");
+        }).join("\n") + "\n\n";
+      }
+      return x + bloque("Fallan", f, true) + bloque("Decisiones de Claude a cambiar", v, true) + bloque("Sin probar", s, false) + bloque("Funcionan o te valen", ok, false);
+    }
+    var x = "# Comprobar\n\n" + (desde ? "Marcado como (nuevo): lo marcado desde el último envío (" + fechaHora(desde) + ").\n\n" : "") + lista(listaActual(), true);
+    anteriores().forEach(function (a) { x += lista(a, false); });
+    return x;
+  }
+  function mdMejoras(sel, desde) {
+    var x = "# Mejoras\n\n" + (desde ? "Van todas las pendientes y las resueltas o descartadas que han cambiado desde el último envío (" + fechaHora(desde) + "). (nueva) = apuntada desde entonces.\n\n" : "Van todas las mejoras de la libreta.\n\n");
+    function bloque(tit, arr) {
+      if (!arr.length) return "";
+      return "## " + tit + " (" + arr.length + ")\n\n" + arr.sort(function (a, b) { return a.fecha - b.fecha; }).map(function (n) {
+        return "### Nº " + n.n + (desde && n.fecha > desde ? " (nueva)" : "") + "\n\n" + n.texto + "\n\n_" + metaNota(n) + "_\n";
+      }).join("\n") + "\n";
+    }
+    var p = sel.filter(function (n) { return n.estado === "pendiente"; }), r = sel.filter(function (n) { return n.estado === "resuelta"; }), d = sel.filter(function (n) { return n.estado === "descartada"; });
+    return x + (sel.length ? bloque("Pendientes", p) + bloque("Resueltas", r) + bloque("Descartadas", d) : "No hay mejoras que enviar.\n");
+  }
+
+  // Junta todo. Devuelve { t, modo, desde, archivos: [{ nombre, texto }], cuenta }
+  function prepararExport(modo) {
+    var t = Date.now(), desde = modo === "nuevo" && expo ? expo.t : 0;
+    return Promise.all([todosRec(), todasRutas()]).then(function (r) {
+      var recs = r[0], rutas = r[1];
+      var enCurso = recs.filter(function (x) { return x.estado !== "terminado"; }).length;
+      var sal = recs.filter(function (x) { return x.estado === "terminado" && (!desde || (x.fin || x.inicio) > desde || (x.mod || 0) > desde); }).sort(function (a, b) { return a.inicio - b.inicio; });
+      var rts = rutas.filter(function (x) { return !desde || (x.creada || 0) > desde || (x.mod || 0) > desde; }).sort(function (a, b) { return (a.creada || 0) - (b.creada || 0); });
+      var mej = notas.filter(function (n) { return !desde || n.estado === "pendiente" || n.fecha > desde || (n.cambio || 0) > desde; });
+      var archivos = [], usados = {}, jsSal = [], filasSal = [];
+      var cadena = Promise.resolve();
+      sal.forEach(function (rec) {
+        cadena = cadena.then(function () { return puntosDe(rec.id); }).then(function (pts) {
+          pts.sort(function (a, b) { return a.t - b.t; });
+          var c = calcular(pts), cf = cifrasSalida(rec, c);
+          var def = rec.nombre === nombrePorDefecto(rec.inicio);
+          var base = nombreUnico(sello(rec.inicio) + (def || !limpioNombre(rec.nombre) ? "" : " " + limpioNombre(rec.nombre)), usados);
+          archivos.push({ nombre: "salidas/" + base + ".csv", texto: csvPuntos(pts) });
+          archivos.push({ nombre: "salidas/" + base + ".gpx", texto: gpxSalida(rec, pts), gpxSalida: true });
+          var o = { id: rec.id, nombre: rec.nombre, inicio: new Date(rec.inicio).toISOString(), fin: rec.fin ? new Date(rec.fin).toISOString() : null, archivo: "salidas/" + base,
+            puntos: pts.length, cifras: cf, pausas: (rec.pausas || []).map(function (p) { return { ini: new Date(p.ini).toISOString(), fin: p.fin ? new Date(p.fin).toISOString() : null }; }),
+            paradas: c.paradas.map(function (p) { return { ini: new Date(p.ini).toISOString(), seg: Math.round(p.seg), lat: num(p.lat, 6), lng: num(p.lng, 6) }; }), ruta: rec.nav || null };
+          jsSal.push(o);
+          filasSal.push("| " + fechaHora(rec.inicio) + " | " + rec.nombre.replace(/\|/g, "/") + " | " + km(cf.distancia_m) + " | " + duracion(cf.duracion_s) + " | " + duracion(cf.en_movimiento_s) +
+            " | " + (cf.vel_media_mov_kmh === null ? "–" : String(cf.vel_media_mov_kmh).replace(".", ",")) + " | +" + cf.subida_m + " / −" + cf.bajada_m + " | " + (cf.alt_min_m === null ? "–" : cf.alt_min_m + "–" + cf.alt_max_m) +
+            " | " + cf.paradas_mas_8min + " | " + (rec.nav ? rec.nav.nombre.replace(/\|/g, "/") + (rec.nav.salidas ? " (fuera " + rec.nav.salidas + " veces, " + km(rec.nav.mFuera) + " km)" : "") : "–") + " |");
+        });
+      });
+      return cadena.then(function () {
+        var filasRut = [];
+        rts.forEach(function (rt) {
+          var base = nombreUnico(limpioNombre(rt.nombre) || "ruta", usados);
+          archivos.push({ nombre: "rutas/" + base + ".gpx", texto: gpxRuta(rt) });
+          filasRut.push("| " + rt.nombre.replace(/\|/g, "/") + " | " + km(rt.dist || 0) + " | +" + Math.round(rt.subida || 0) + " / −" + Math.round(rt.bajada || 0) + " | " +
+            (rt.origen ? "importada de " + String(rt.origen.archivo).replace(/\|/g, "/") : "creada en la app") + " | " + fechaHora(rt.creada || 0) + (rt.mod ? ", cambiada " + fechaHora(rt.mod) : "") + " | " + (rt.sitios ? rt.sitios.length : 0) + " |");
+        });
+        var l = listaActual(), c = cuentaComp(l), np = mej.filter(function (n) { return n.estado === "pendiente"; }).length;
+        var aj = Object.assign({}, ajustes); if (aj.orsClave) aj.orsClave = "(puesta, no se envía)";
+        var md = "# Derrotero: datos para Claude\n\n" +
+          "- Exportado: " + fechaHora(t) + " · app versión " + VERSION_APP + " · lista de Comprobar «" + l.id + "»\n" +
+          "- Contenido: " + (desde ? "lo nuevo desde el último envío (" + fechaHora(desde) + ")" : modo === "todo" ? "todo" : "todo (primer envío)") + "\n" +
+          "- Salidas: " + sal.length + (enCurso ? " (y " + enCurso + " sin terminar, que no van)" : "") + " · Rutas: " + rts.length + " · Mejoras: " + mej.length + " (" + np + (np === 1 ? " pendiente)\n" : " pendientes)\n") +
+          "- Comprobar: " + c.total + " puntos, " + c.ok + " funcionan, " + c.falla + " fallan o a cambiar, " + c.sin + " sin probar\n\n" +
+          "Archivos: comprobar.md (análisis de la lista), mejoras.md, datos.json (todo junto, con pausas, paradas y fuera de ruta), " +
+          "salidas/*.csv (todos los puntos: hora, posición, altitud, precisión, velocidad y tramo), salidas/*.gpx (los puntos buenos, para abrir en otras apps), rutas/*.gpx.\n\n" +
+          (filasSal.length ? "## Salidas\n\n| Inicio | Nombre | km | Duración | En movimiento | km/h en mov. | Subida / bajada (m) | Altitud (m) | Paradas > 8 min | Ruta |\n|---|---|---|---|---|---|---|---|---|---|\n" + filasSal.join("\n") + "\n\n" : "") +
+          (filasRut.length ? "## Rutas\n\n| Nombre | km | Subida / bajada (m) | Origen | Fecha | Sitios |\n|---|---|---|---|---|---|\n" + filasRut.join("\n") + "\n" : "");
+        var json = { app: "Derrotero", version: VERSION_APP, exportado: new Date(t).toISOString(), modo: desde ? "nuevo" : "todo", desde: desde ? new Date(desde).toISOString() : null,
+          salidas: jsSal, salidas_sin_terminar: enCurso, rutas: rts, mejoras: mej, comprobar: comp, ajustes: aj };
+        archivos.unshift({ nombre: "resumen.md", texto: md }, { nombre: "comprobar.md", texto: mdComprobar(desde) }, { nombre: "mejoras.md", texto: mdMejoras(mej.slice(), desde) },
+          { nombre: "datos.json", texto: JSON.stringify(json, null, 1) });
+        return { t: t, modo: desde ? "nuevo" : "todo", desde: desde, archivos: archivos, cuenta: { salidas: sal.length, rutas: rts.length, mejoras: mej.length, enCurso: enCurso } };
+      });
+    });
+  }
+
+  // .zip hecho a mano (sin librerías): comprimido con lo que trae Chrome; si no puede, sin comprimir
+  var CRC_T = null;
+  function crc32(b) {
+    if (!CRC_T) { CRC_T = new Uint32Array(256); for (var n = 0; n < 256; n++) { var c = n; for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; CRC_T[n] = c >>> 0; } }
+    var x = 0xFFFFFFFF; for (var i = 0; i < b.length; i++) x = CRC_T[(x ^ b[i]) & 255] ^ (x >>> 8); return (x ^ 0xFFFFFFFF) >>> 0;
+  }
+  function comprimir(b) {
+    if (typeof CompressionStream === "undefined") return Promise.resolve(null);
+    try { return new Response(new Blob([b]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer().then(function (a) { return new Uint8Array(a); }).catch(function () { return null; }); }
+    catch (e) { return Promise.resolve(null); }
+  }
+  function hacerZip(archivos, cuando) {
+    var enc = new TextEncoder(), d = new Date(cuando);
+    var hora = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), dia = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+    return Promise.all(archivos.map(function (a) {
+      var datos = enc.encode(a.texto);
+      return comprimir(datos).then(function (z) { var si = z && z.length < datos.length; return { nombre: enc.encode(a.nombre), datos: datos, z: si ? z : datos, met: si ? 8 : 0, crc: crc32(datos) }; });
+    })).then(function (fs) {
+      var partes = [], central = [], off = 0, tamC = 0;
+      fs.forEach(function (f) {
+        var h = new DataView(new ArrayBuffer(30));
+        h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, f.met, true);
+        h.setUint16(10, hora, true); h.setUint16(12, dia, true); h.setUint32(14, f.crc, true); h.setUint32(18, f.z.length, true); h.setUint32(22, f.datos.length, true);
+        h.setUint16(26, f.nombre.length, true); h.setUint16(28, 0, true);
+        partes.push(h.buffer, f.nombre, f.z);
+        var c = new DataView(new ArrayBuffer(46));
+        c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, f.met, true);
+        c.setUint16(12, hora, true); c.setUint16(14, dia, true); c.setUint32(16, f.crc, true); c.setUint32(20, f.z.length, true); c.setUint32(24, f.datos.length, true);
+        c.setUint16(28, f.nombre.length, true); c.setUint16(30, 0, true); c.setUint16(32, 0, true); c.setUint16(34, 0, true); c.setUint16(36, 0, true); c.setUint32(38, 0, true); c.setUint32(42, off, true);
+        central.push(c.buffer, f.nombre); tamC += 46 + f.nombre.length;
+        off += 30 + f.nombre.length + f.z.length;
+      });
+      var e = new DataView(new ArrayBuffer(22));
+      e.setUint32(0, 0x06054b50, true); e.setUint16(4, 0, true); e.setUint16(6, 0, true); e.setUint16(8, fs.length, true); e.setUint16(10, fs.length, true);
+      e.setUint32(12, tamC, true); e.setUint32(16, off, true); e.setUint16(20, 0, true);
+      return new Blob(partes.concat(central, [e.buffer]), { type: "application/zip" });
+    });
+  }
+  // Si el móvil no deja compartir un .zip: un solo .txt con todos los archivos uno detrás de otro (sin los GPX de las salidas, que repiten el CSV)
+  function textoUnico(x) {
+    return "DERROTERO — datos para Claude en un solo texto. Cada archivo va entre «===== ARCHIVO: nombre =====» y «===== FIN: nombre =====». " +
+      "Los GPX de las salidas no van (sus puntos están en el CSV).\n" +
+      x.archivos.filter(function (a) { return !a.gpxSalida; }).map(function (a) { return "\n===== ARCHIVO: " + a.nombre + " =====\n" + a.texto + "\n===== FIN: " + a.nombre + " =====\n"; }).join("");
+  }
+  function bajarArchivo(f) {
+    var u = URL.createObjectURL(f), a = document.createElement("a");
+    a.href = u; a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(u); }, 60000);
+  }
+  function marcarEnviado(x) {
+    expo = { t: x.t, modo: x.modo, salidas: x.cuenta.salidas, rutas: x.cuenta.rutas, mejoras: x.cuenta.mejoras };
+    guardar("exportado", expo); expoModo = "nuevo";
+    if (panelAbierto === "mejoras" && vistaMejoras === "comprobar") pintarNotas();
+  }
+  function bloqueExpo() {
+    return '<div class="caja expo"><b>Enviar a Claude</b><span class="s">Mejoras, esta lista, salidas y rutas en un archivo. Último envío: ' + textoExpo(expo) + '.</span>' +
+      '<div class="seg" id="ex-modo"><button data-x="nuevo" class="' + (expoModo === "nuevo" ? "sel" : "") + '">Lo nuevo</button><button data-x="todo" class="' + (expoModo === "todo" ? "sel" : "") + '">Todo</button></div>' +
+      '<div class="chips" style="padding:8px 0 0"><button class="ok" id="ex-prep">Preparar archivo</button></div><div class="err" id="errx"></div></div>';
+  }
+  function engancharExpo() {
+    $$("#ex-modo [data-x]").forEach(function (b) { b.onclick = function () { expoModo = b.dataset.x; $$("#ex-modo button").forEach(function (y) { y.classList.toggle("sel", y === b); }); }; });
+    $("#ex-prep").onclick = function () {
+      if (!bd) { $("#errx").textContent = "La memoria del móvil aún no está lista; prueba en un momento."; return; }
+      var b = $("#ex-prep"); b.disabled = true; b.textContent = "Preparando…"; $("#errx").textContent = "";
+      prepararExport(expoModo).then(function (x) {
+        return hacerZip(x.archivos, x.t).then(function (zip) {
+          var base = "derrotero_" + sello(x.t) + "_" + x.modo;
+          expoListo = { x: x, zip: new File([zip], base + ".zip", { type: "application/zip" }), txt: new File([textoUnico(x)], base + ".txt", { type: "text/plain" }) };
+          b.disabled = false; b.textContent = "Preparar archivo";
+          hojaExpo();
+        });
+      }).catch(function () { b.disabled = false; b.textContent = "Preparar archivo"; $("#errx").textContent = "No se ha podido preparar el archivo. Inténtalo otra vez."; });
+    };
+  }
+  function hojaExpo() {
+    var e = expoListo; if (!e) return;
+    var x = e.x, k = x.cuenta, zipOk = !!(navigator.canShare && navigator.canShare({ files: [e.zip] })), txtOk = !!(navigator.canShare && navigator.canShare({ files: [e.txt] }));
+    var cual = zipOk ? e.zip : txtOk ? e.txt : null;
+    var html = '<h2>Archivo listo</h2><p><b>' + esc(e.zip.name) + '</b> · ' + tamano(e.zip.size) + '</p>' +
+      '<p class="pista">' + (x.desde ? "Lo nuevo desde el " + fechaHora(x.desde) : "Todo") + ': ' + k.salidas + (k.salidas === 1 ? " salida, " : " salidas, ") + k.rutas + (k.rutas === 1 ? " ruta, " : " rutas, ") +
+      k.mejoras + (k.mejoras === 1 ? " mejora" : " mejoras") + ' y la lista de Comprobar.' + (k.enCurso ? ' La salida sin terminar no va.' : '') + '</p>' +
+      (cual === e.txt ? '<p class="pista">Este móvil no deja compartir un .zip: «Enviar» manda <b>' + esc(e.txt.name) + '</b> (' + tamano(e.txt.size) + '), un solo texto con lo mismo. El .zip se puede descargar.</p>' : '') +
+      (!cual ? '<p class="pista">Este móvil no deja compartir archivos desde la app: descárgalo y súbelo a Drive desde la app de Drive.</p>' : '') +
+      (cual ? '<p class="pista">Para el ordenador: Enviar → Drive → carpeta «Desde el móvil».</p>' : '') + '<div class="err" id="erre"></div>' +
+      '<div class="acciones">' + (cual ? '<button class="ok" id="ee-env">Enviar</button>' : '') + '</div>' +
+      '<div class="acciones"><button id="ee-baj">Descargar al móvil (.zip)</button></div><div class="acciones"><button id="ee-no">Cerrar</button></div>';
+    abrirHoja(html, "Enviar a Claude", function () {
+      $("#ee-no").onclick = cerrarHoja;
+      $("#ee-baj").onclick = function () { bajarArchivo(e.zip); marcarEnviado(x); toast("Descargado: " + e.zip.name); cerrarHoja(); };
+      if (cual) $("#ee-env").onclick = function () {
+        navigator.share({ files: [cual], title: cual.name }).then(function () { marcarEnviado(x); toast("Enviado"); cerrarHoja(); })
+          .catch(function (er) { $("#erre").textContent = er && er.name === "AbortError" ? "No se ha enviado." : "No se ha podido abrir Compartir. Prueba a descargarlo."; });
+      };
     });
   }
   function pintarContador() {
