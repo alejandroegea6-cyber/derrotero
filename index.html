@@ -4155,7 +4155,8 @@
         [68, "Aviso al pasar cerca", "A menos de 150 m sale la ventana; sin pitido salvo que lo actives."],
         [69, "Modo oscuro", "Pantalla negra; el primer toque solo ilumina; a los 5 s sin tocar vuelve al negro."],
         [70, "Modo oscuro grabando", "Tras un rato en negro, el resumen al quitarlo dice que no hubo huecos."],
-        [71, "Batería en modo oscuro", "Apunta cuánto baja en una hora."]] }
+        [71, "Batería en modo oscuro", "Apunta cuánto baja en una hora."],
+        [72, "Novedades y limpieza", "La primera vez sale «Nuevo en la 0.3.1», solo una vez; en Comprobar no salen los puntos ya comprobados."]] }
     ]
   };
   var comp = leer("comprobar", { listas: {} }), vistaMejoras = "mejoras";
@@ -4209,7 +4210,7 @@
     var its = itemsDe(l), html = "", ok = [];
     l.grupos.forEach(function (g) {
       var filas = its.filter(function (it) { return it.g === g.g; }).filter(function (it) {
-        var m = l.marcas[it.n]; if (m && m.e === "ok") { ok.push(it); return false; } return true;
+        var m = l.marcas[it.n]; if (m && m.e === "ok") { if (!(l.quitados && l.quitados[it.n])) ok.push(it); return false; } return true;
       });
       if (filas.length) html += '<div class="grupo">' + esc(g.g) + '</div>' + filas.map(function (it) { return filaComp(it, l.marcas[it.n], soloVer); }).join("");
     });
@@ -4237,7 +4238,7 @@
       (ant.length ? '<div class="grupo">Listas anteriores</div>' + ant.map(function (a) {
         return '<button class="fila-lista hecha" data-ant="' + esc(a.id) + '"><span class="t"><span class="n">' + esc(a.titulo) + '</span><span class="s">' + fechaLista(a) + ". " + resumenLista(a) + '</span></span></button>';
       }).join("") : "") +
-      '<span class="nota-aj">Toca un punto para decir si funciona; se puede cambiar después. «Copiar fallos» copia los que fallan, con su nota, y aparte los que quedan sin probar, para pegarlo en un chat.</span>';
+      '<span class="nota-aj">Toca un punto para decir si funciona; se puede cambiar después. Los que funcionan desaparecen de la lista la próxima vez que abras la app. «Copiar fallos» copia los que fallan, con su nota, y aparte los que quedan sin probar, para pegarlo en un chat.</span>';
     var alAbrir = function () {
       engancharPestanas(); engancharExpo();
       $("#cpf").onclick = function () { copiarFallos(l, "#errc"); };
@@ -4574,7 +4575,7 @@
       (lista.length ? lista.map(function (n) {
         return '<button class="fila-lista ' + (n.estado !== "pendiente" ? "hecha" : "") + '" data-n="' + n.id + '"><span class="t"><span class="n">Nº ' + n.n + ', ' + esc(n.texto) + '</span><span class="s">' + esc(metaNota(n)) + '</span></span></button>';
       }).join("") : '<div class="vacio">' + (filtroNotas === "todas" ? "Todavía no hay mejoras apuntadas." : "No hay mejoras pendientes.") + ' Escribe la primera arriba.</div>') +
-      '<span class="nota-aj">Se guarda sola la fecha, la pantalla, la capa, si estabas grabando, tu posición y la versión. Toca una para editarla, cambiar su estado o borrarla.</span>';
+      '<span class="nota-aj">Se guarda sola la fecha, la pantalla, la capa, si estabas grabando, tu posición y la versión. Toca una para editarla, cambiar su estado o borrarla. Las resueltas o descartadas se borran al abrir la app, cuando ya han ido en un envío.</span>';
     var alAbrir = function () {
       engancharPestanas();
       $$(".chips [data-v]").forEach(function (b) { b.onclick = function () { filtroNotas = b.dataset.v; pintarNotas(); }; });
@@ -4625,14 +4626,41 @@
     });
   }
   $("#btn-mejoras").addEventListener("click", abrirMejoras);
+  // ---------- Limpieza al abrir: fuera lo ya solucionado ----------
+  (function () {
+    // Comprobar: los puntos que funcionan dejan de salir en la lista (la marca se conserva y sigue yendo en el envío)
+    Object.keys(comp.listas).forEach(function (k) {
+      var l = comp.listas[k]; l.quitados = l.quitados || {};
+      Object.keys(l.marcas).forEach(function (n) { if (l.marcas[n].e === "ok") l.quitados[n] = true; });
+    });
+    guardar("comprobar", comp);
+    // Mejoras resueltas o descartadas: se borran cuando ese cambio ya ha ido en un envío
+    var quedan = notas.filter(function (n) { return n.estado === "pendiente" || !expo || (n.cambio || n.fecha) > expo.t; });
+    if (quedan.length !== notas.length) { notas = quedan; guardarNotas(); }
+  })();
   pintarContador();
   pintarAbajo();
   pintarPanelDatos();
 
+  // ---------- Novedades: una vez por versión, al abrirla por primera vez ----------
+  var NOVEDADES = ["<b>Chincheta</b>: toca para guardar dónde estás; mantén pulsado para ponerle nombre, tipo, nota y foto.",
+    "<b>Sitios</b>: mapa y lista por cercanía, con «Ir hasta aquí», WhatsApp y Google Maps.",
+    "<b>Aviso</b> al pasar cerca de un sitio guardado (se cambia en Ajustes).",
+    "<b>Modo oscuro</b> para grabar con la pantalla en negro (en Ajustes).",
+    "<b>Limpieza</b>: lo que ya funciona sale de «Comprobar»; las mejoras resueltas o descartadas se borran al abrir, si ya se enviaron.",
+    "Para probarlo: puntos 62 a 72 de «Comprobar»."];
+  function mostrarNovedades() {
+    if (leer("versionVista", "") === VERSION_APP || hojaAbierta) return;
+    abrirHoja('<h2>Nuevo en la ' + VERSION_APP + '</h2><ul style="padding-left:20px;line-height:1.45">' + NOVEDADES.map(function (n) { return '<li>' + n + '</li>'; }).join("") + '</ul><div class="acciones"><button class="ok" id="nov-ok">Vale</button></div>', "Novedades", function () {
+      $("#nov-ok").onclick = cerrarHoja;
+    });
+    guardar("versionVista", VERSION_APP);
+  }
+
   // ---------- Al abrir: grabación sin terminar ----------
   abrirBD().then(function () { cargarSitios().catch(function (e) { window.__anotarFallo("sitios", e); }); return todosRec(); }).then(function (lista) {
     var abierta = lista.filter(function (r) { return r.estado === "grabando" || r.estado === "pausa"; }).sort(function (a, b) { return b.inicio - a.inicio; })[0];
-    if (!abierta) return;
+    if (!abierta) { mostrarNovedades(); return; }
     puntosDe(abierta.id).then(function (pts) {
       pts.sort(function (a, b) { return a.t - b.t; });
       var c = calcular(pts);
