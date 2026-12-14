@@ -689,6 +689,43 @@
 
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script>
+// Registro de fallos: va en un bloque aparte para anotar también los errores de la app principal. Sin posiciones.
+(function () {
+  var CLAVE = "derrotero.errores", MAX = 60, toques = [];
+  function leerReg() { try { return JSON.parse(localStorage.getItem(CLAVE)) || []; } catch (e) { return []; } }
+  function anotar(tipo, texto) {
+    try {
+      var reg = leerReg(), t = Date.now(), u = reg[reg.length - 1], est = window.__estado ? window.__estado() : "";
+      texto = String(texto).replace(/https?:\/\/[^\s)]*\//g, "").replace(/\?[^\s:)]*/g, "").slice(0, 600);
+      if (u && u.tipo === tipo && u.texto === texto) { u.n++; u.ult = t; }
+      else reg.push({ t: t, ult: t, n: 1, tipo: tipo, texto: texto, estado: est, toques: toques.slice() });
+      localStorage.setItem(CLAVE, JSON.stringify(reg.slice(-MAX)));
+    } catch (e) {}
+  }
+  window.__anotarFallo = anotar;
+  window.__fallos = leerReg;
+  window.addEventListener("error", function (e) {
+    if (!e.message) return;
+    anotar("error", e.message + " · línea " + e.lineno + ":" + e.colno + (e.error && e.error.stack ? "\n" + e.error.stack : ""));
+  });
+  window.addEventListener("unhandledrejection", function (e) { var r = e.reason; anotar("promesa", r && (r.stack || r.message) || r); });
+  document.addEventListener("pointerdown", function (e) {
+    var b = e.target && e.target.closest ? e.target.closest("button,[id]") : null;
+    toques.push(new Date().toLocaleTimeString("es-ES") + " " + (b ? b.id || String(b.className).split(" ")[0] || b.tagName : "?"));
+    if (toques.length > 8) toques.shift();
+  }, true);
+  // Vigilante: cada 2 s mira si la app se ha quedado parada estando a la vista
+  var antes = Date.now();
+  document.addEventListener("visibilitychange", function () { antes = Date.now(); });
+  setInterval(function () {
+    var ahora = Date.now();
+    if (!document.hidden && ahora - antes > 8000) anotar("parón", "La app estuvo parada " + Math.round((ahora - antes) / 1000) + " s");
+    antes = ahora;
+    if (window.__vigilar && !document.hidden) window.__vigilar();
+  }, 2000);
+})();
+</script>
+<script>
 (function () {
   "use strict";
   var VERSION_APP = "0.3";
@@ -4072,8 +4109,11 @@
       { g: "Decisiones de Claude en la parte 8", valorar: true, items: [
         [56, "Dos pasos: Preparar y después Enviar", "Chrome no deja abrir Compartir si pasa un rato desde el toque, y juntar los datos puede tardar."],
         [57, "En «Lo nuevo» van siempre las pendientes y Comprobar entero", "Las mejoras pendientes y la lista de Comprobar van siempre completas; las salidas y las rutas, solo las nuevas o cambiadas."],
-        [58, "Si no deja compartir el .zip, se manda un .txt", "Un solo texto con lo mismo, sin los GPX de las salidas (sus puntos van en el CSV). El .zip se puede descargar igual."],
-        [59, "La salida sin terminar no va", "Una salida grabando o en pausa no se envía hasta terminarla."]] }
+        [58, "«Enviar» manda un .txt y «Descargar», el .zip", "Un solo texto con lo mismo, sin los GPX de las salidas (sus puntos van en el CSV). El .zip se puede descargar igual."],
+        [59, "La salida sin terminar no va", "Una salida grabando o en pausa no se envía hasta terminarla."]] },
+      { g: "Correcciones del 14-12", items: [
+        [60, "«Enviar» a Drive con el .txt", "«Preparar archivo» → «Enviar» → Drive → «Desde el móvil»: se abre Compartir y el archivo .txt llega."],
+        [61, "Fallos anotados", "En el recuadro «Enviar a Claude» sale «Fallos anotados: N»."]] }
     ]
   };
   var comp = leer("comprobar", { listas: {} }), vistaMejoras = "mejoras";
@@ -4337,14 +4377,14 @@
           "- Contenido: " + (desde ? "lo nuevo desde el último envío (" + fechaHora(desde) + ")" : modo === "todo" ? "todo" : "todo (primer envío)") + "\n" +
           "- Salidas: " + sal.length + (enCurso ? " (y " + enCurso + " sin terminar, que no van)" : "") + " · Rutas: " + rts.length + " · Mejoras: " + mej.length + " (" + np + (np === 1 ? " pendiente)\n" : " pendientes)\n") +
           "- Comprobar: " + c.total + " puntos, " + c.ok + " funcionan, " + c.falla + " fallan o a cambiar, " + c.sin + " sin probar\n\n" +
-          "Archivos: comprobar.md (análisis de la lista), mejoras.md, datos.json (todo junto, con pausas, paradas y fuera de ruta), " +
+          "Archivos: comprobar.md (análisis de la lista), mejoras.md, datos.json (todo junto, con pausas, paradas y fuera de ruta), fallos.md (" + window.__fallos().length + " fallos anotados por la app), " +
           "salidas/*.csv (todos los puntos: hora, posición, altitud, precisión, velocidad y tramo), salidas/*.gpx (los puntos buenos, para abrir en otras apps), rutas/*.gpx.\n\n" +
           (filasSal.length ? "## Salidas\n\n| Inicio | Nombre | km | Duración | En movimiento | km/h en mov. | Subida / bajada (m) | Altitud (m) | Paradas > 8 min | Ruta |\n|---|---|---|---|---|---|---|---|---|---|\n" + filasSal.join("\n") + "\n\n" : "") +
           (filasRut.length ? "## Rutas\n\n| Nombre | km | Subida / bajada (m) | Origen | Fecha | Sitios |\n|---|---|---|---|---|---|\n" + filasRut.join("\n") + "\n" : "");
         var json = { app: "Derrotero", version: VERSION_APP, exportado: new Date(t).toISOString(), modo: desde ? "nuevo" : "todo", desde: desde ? new Date(desde).toISOString() : null,
           salidas: jsSal, salidas_sin_terminar: enCurso, rutas: rts, mejoras: mej, comprobar: comp, ajustes: aj };
         archivos.unshift({ nombre: "resumen.md", texto: md }, { nombre: "comprobar.md", texto: mdComprobar(desde) }, { nombre: "mejoras.md", texto: mdMejoras(mej.slice(), desde) },
-          { nombre: "datos.json", texto: JSON.stringify(json, null, 1) });
+          { nombre: "datos.json", texto: JSON.stringify(json, null, 1) }, { nombre: "fallos.md", texto: mdFallos(window.__fallos()) });
         return { t: t, modo: desde ? "nuevo" : "todo", desde: desde, archivos: archivos, cuenta: { salidas: sal.length, rutas: rts.length, mejoras: mej.length, enCurso: enCurso } };
       });
     });
@@ -4389,6 +4429,14 @@
     });
   }
   // Si el móvil no deja compartir un .zip: un solo .txt con todos los archivos uno detrás de otro (sin los GPX de las salidas, que repiten el CSV)
+  function mdFallos(reg) {
+    var x = "# Fallos anotados por la app\n\n";
+    if (!reg.length) return x + "Ninguno.\n";
+    return x + reg.map(function (f) {
+      return "## " + fechaHora(f.t) + " · " + f.tipo + (f.n > 1 ? " (" + f.n + " veces, la última " + fechaHora(f.ult) + ")" : "") + "\n\n" + f.texto +
+        "\n\n- Estado: " + (f.estado || "–") + "\n- Últimos toques: " + ((f.toques || []).join(" | ") || "–") + "\n";
+    }).join("\n");
+  }
   function textoUnico(x) {
     return "DERROTERO — datos para Claude en un solo texto. Cada archivo va entre «===== ARCHIVO: nombre =====» y «===== FIN: nombre =====». " +
       "Los GPX de las salidas no van (sus puntos están en el CSV).\n" +
@@ -4405,7 +4453,7 @@
     if (panelAbierto === "mejoras" && vistaMejoras === "comprobar") pintarNotas();
   }
   function bloqueExpo() {
-    return '<div class="caja expo"><b>Enviar a Claude</b><span class="s">Mejoras, esta lista, salidas y rutas en un archivo. Último envío: ' + textoExpo(expo) + '.</span>' +
+    return '<div class="caja expo"><b>Enviar a Claude</b><span class="s">Mejoras, esta lista, salidas y rutas en un archivo. Último envío: ' + textoExpo(expo) + '. Fallos anotados: ' + window.__fallos().length + '.</span>' +
       '<div class="seg" id="ex-modo"><button data-x="nuevo" class="' + (expoModo === "nuevo" ? "sel" : "") + '">Lo nuevo</button><button data-x="todo" class="' + (expoModo === "todo" ? "sel" : "") + '">Todo</button></div>' +
       '<div class="chips" style="padding:8px 0 0"><button class="ok" id="ex-prep">Preparar archivo</button></div><div class="err" id="errx"></div></div>';
   }
@@ -4426,12 +4474,12 @@
   }
   function hojaExpo() {
     var e = expoListo; if (!e) return;
-    var x = e.x, k = x.cuenta, zipOk = !!(navigator.canShare && navigator.canShare({ files: [e.zip] })), txtOk = !!(navigator.canShare && navigator.canShare({ files: [e.txt] }));
-    var cual = zipOk ? e.zip : txtOk ? e.txt : null;
+    var x = e.x, k = x.cuenta, txtOk = !!(navigator.canShare && navigator.canShare({ files: [e.txt] }));
+    var cual = txtOk ? e.txt : null;   // Chrome no deja compartir .zip, aunque canShare diga que sí
     var html = '<h2>Archivo listo</h2><p><b>' + esc(e.zip.name) + '</b> · ' + tamano(e.zip.size) + '</p>' +
       '<p class="pista">' + (x.desde ? "Lo nuevo desde el " + fechaHora(x.desde) : "Todo") + ': ' + k.salidas + (k.salidas === 1 ? " salida, " : " salidas, ") + k.rutas + (k.rutas === 1 ? " ruta, " : " rutas, ") +
       k.mejoras + (k.mejoras === 1 ? " mejora" : " mejoras") + ' y la lista de Comprobar.' + (k.enCurso ? ' La salida sin terminar no va.' : '') + '</p>' +
-      (cual === e.txt ? '<p class="pista">Este móvil no deja compartir un .zip: «Enviar» manda <b>' + esc(e.txt.name) + '</b> (' + tamano(e.txt.size) + '), un solo texto con lo mismo. El .zip se puede descargar.</p>' : '') +
+      (cual === e.txt ? '<p class="pista">«Enviar» manda <b>' + esc(e.txt.name) + '</b> (' + tamano(e.txt.size) + '), un solo texto con lo mismo. El .zip se puede descargar.</p>' : '') +
       (!cual ? '<p class="pista">Este móvil no deja compartir archivos desde la app: descárgalo y súbelo a Drive desde la app de Drive.</p>' : '') +
       (cual ? '<p class="pista">Para el ordenador: Enviar → Drive → carpeta «Desde el móvil».</p>' : '') + '<div class="err" id="erre"></div>' +
       '<div class="acciones">' + (cual ? '<button class="ok" id="ee-env">Enviar</button>' : '') + '</div>' +
@@ -4441,7 +4489,8 @@
       $("#ee-baj").onclick = function () { bajarArchivo(e.zip); marcarEnviado(x); toast("Descargado: " + e.zip.name); cerrarHoja(); };
       if (cual) $("#ee-env").onclick = function () {
         navigator.share({ files: [cual], title: cual.name }).then(function () { marcarEnviado(x); toast("Enviado"); cerrarHoja(); })
-          .catch(function (er) { $("#erre").textContent = er && er.name === "AbortError" ? "No se ha enviado." : "No se ha podido abrir Compartir. Prueba a descargarlo."; });
+          .catch(function (er) { if (!er || er.name !== "AbortError") window.__anotarFallo("enviar", (er && er.name) + ": " + (er && er.message));
+ $("#erre").textContent = er && er.name === "AbortError" ? "No se ha enviado." : "No se ha podido abrir Compartir. Prueba a descargarlo."; });
       };
     });
   }
@@ -4535,6 +4584,7 @@
       pts.sort(function (a, b) { return a.t - b.t; });
       var c = calcular(pts);
       var pausada = abierta.estado === "pausa";
+      window.__anotarFallo("reapertura", "Se abrió la app con una salida sin terminar, empezada el " + fechaHora(abierta.inicio));
       abrirHoja('<h2>Tienes una salida sin terminar</h2><p>Empezó el ' + fechaHora(abierta.inicio) + ' y lleva ' + km(c.dist) + ' km' + (abierta.nav ? ', con la ruta «' + esc(abierta.nav.nombre) + '»' : '') + (pausada ? '. Está en pausa' : '') + '.</p>' +
         '<div class="acciones"><button id="fin">Terminarla</button><button class="ok" id="cont">' + (pausada ? "Seguir (en pausa)" : "Seguir grabando") + '</button></div>', "Salida sin terminar", function () {
         $("#cont").onclick = function () {
@@ -4550,6 +4600,16 @@
       });
     });
   }).catch(function () { toast("Este móvil no deja guardar salidas"); });
+
+  // ---------- Vigilancia para el registro de fallos ----------
+  window.__estado = function () { return (grab ? (grab.pausa ? "en pausa" : "grabando") : "sin salida") + (nav ? ", navegando (" + nav.fase + ")" : "") + (panelAbierto ? ", panel " + panelAbierto : ""); };
+  var velMal = 0;
+  window.__vigilar = function () {   // la velocidad grande del panel no coincide con la del GPS durante varias miradas
+    var el = document.querySelector("#datos .d-grande .v"), c = ultima && ultima.coords;
+    if (!el || configPanel(tipoPanel()).p.filter(visible)[0] !== "vel" || !c || c.speed === null || isNaN(c.speed)) { velMal = 0; return; }
+    velMal = Math.abs(parseFloat(el.textContent) - c.speed * 3.6) > 25 ? velMal + 1 : 0;
+    if (velMal === 5) window.__anotarFallo("velocidad", "El panel marca " + el.textContent + " km/h y el GPS " + Math.round(c.speed * 3.6));
+  };
 
   // ---------- Conexión ----------
   function verRed() { $("#ind-red").hidden = navigator.onLine; }
