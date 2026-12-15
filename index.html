@@ -585,6 +585,17 @@
   .fs-tipos button.sel { background: var(--chip); border-color: var(--gps); font-weight: 700; }
   .fs-tipos i, .fs-punto { width: 12px; height: 12px; border-radius: 50%; flex: none; } .fs-punto { margin-right: 10px; }
   .fs-foto { display: block; max-width: 100%; max-height: 220px; margin: 10px auto; border-radius: 12px; }
+  #zona-barra, #zona-pie { position: fixed; z-index: 5; left: calc(var(--m-izq) + 10px); right: calc(var(--m-der) + 10px); max-width: 520px; margin: 0 auto; background: var(--barra); color: var(--texto); border-radius: 16px; padding: 8px 12px; box-shadow: 0 2px 12px rgba(0,0,0,.35); }
+  #zona-barra { top: calc(var(--sup) + 8px); font-weight: 700; text-align: center; }
+  #zona-pie { bottom: calc(var(--m-abajo) + 8px); } #zona-pie .ayuda { display: block; font-size: 13px; margin-bottom: 6px; }
+  #zona-barra[hidden], #zona-pie[hidden], #desc-barra[hidden] { display: none; }
+  body.dibujando #menu, body.dibujando #btn-mejoras, body.dibujando #botones, body.dibujando #datos, body.dibujando #pestana, body.dibujando #resumen, body.dibujando #chincheta, body.dibujando #bloque, body.dibujando #fuera, body.dibujando #aviso-sitio, body.dibujando #indicadores, body.dibujando .sitio-m, body.dibujando .maplibregl-ctrl-bottom-left { display: none !important; }
+  .vz { width: 30px; height: 30px; border-radius: 50%; background: #fff; border: 5px solid #6B3FD6; box-shadow: 0 1px 6px rgba(0,0,0,.6); touch-action: none; box-sizing: border-box; }
+  #desc-barra { position: fixed; z-index: 7; left: calc(var(--m-izq) + 10px); right: calc(var(--m-der) + 10px); bottom: calc(var(--m-abajo) + 76px); max-width: 460px; margin: 0 auto; background: #12303B; color: #fff; border-radius: 14px; padding: 8px 10px; box-shadow: 0 3px 14px rgba(0,0,0,.45); }
+  #desc-barra .db-f { display: flex; align-items: center; gap: 8px; } #db-txt { flex: 1; font-weight: 600; font-size: 14px; }
+  #desc-barra button { min-height: 40px; border: none; border-radius: 10px; background: #2A5564; color: #fff; font: inherit; padding: 0 12px; }
+  .db-pista { height: 6px; background: #2A5564; border-radius: 3px; margin-top: 6px; overflow: hidden; } .db-pista i { display: block; height: 100%; width: 0; background: #4FC38A; }
+  body.descargando #aviso-sitio { bottom: calc(var(--m-abajo) + 140px); }
 </style>
 </head>
 <body>
@@ -697,6 +708,9 @@
 </nav>
 
 <div id="velo" hidden></div>
+<div id="zona-barra" hidden><span id="zb-cifras" aria-live="polite"></span></div>
+<div id="zona-pie" hidden><span class="ayuda">Arrastra los puntos. Toca un lado para añadir uno. Mantén pulsado un punto para quitarlo.</span><div class="acciones"><button id="zb-cancel">Cancelar</button><button class="ok" id="zb-desc" disabled>Descargar…</button></div></div>
+<div id="desc-barra" hidden><div class="db-f"><span id="db-txt"></span><button id="db-pausa">Pausar</button></div><div class="db-pista"><i id="db-i"></i></div></div>
 <div id="aviso-sitio" role="status" hidden></div>
 <div id="oscuro" hidden aria-label="Pantalla oscurecida: toca para iluminar"></div>
 <div id="hoja" role="dialog" aria-modal="true" hidden></div>
@@ -744,7 +758,7 @@
 <script>
 (function () {
   "use strict";
-  var VERSION_APP = "0.3.1";
+  var VERSION_APP = "0.4";
   var $ = function (s) { return document.querySelector(s); };
   var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
 
@@ -869,6 +883,7 @@
     else if (panelAbierto) quitarPanel();
     else if (resAbierto) quitarResumen();
     else if (edVisible) quitarEditorVista();
+    else if (dibVisible) quitarDibujo();
     if (trasAtras) { var f = trasAtras; trasAtras = null; setTimeout(f, 0); }
   });
   // Cierra todas las capas abiertas, una a una, y después sigue con cb
@@ -911,16 +926,18 @@
   var bd = null;
   function abrirBD() {
     return new Promise(function (ok, mal) {
-      var r = indexedDB.open("derrotero", 3);
+      var r = indexedDB.open("derrotero", 4);
       r.onupgradeneeded = function () {
         var d = r.result, hay = d.objectStoreNames;
         if (!hay.contains("recorridos")) d.createObjectStore("recorridos", { keyPath: "id" });
         if (!hay.contains("puntos")) d.createObjectStore("puntos", { autoIncrement: true }).createIndex("rec", "rec");
         if (!hay.contains("rutas")) d.createObjectStore("rutas", { keyPath: "id" });   // 0.3: rutas preparadas
         if (!hay.contains("sitios")) d.createObjectStore("sitios", { keyPath: "id" });   // 0.3.1
+        if (!hay.contains("teselas")) d.createObjectStore("teselas");   // 0.4: mapas sin conexión (clave capa/z/x/y)
+        if (!hay.contains("zonas")) d.createObjectStore("zonas", { keyPath: "id" });   // 0.4
       };
-      r.onsuccess = function () { bd = r.result; bd.onversionchange = function () { bd.close(); }; ok(bd); };
-      r.onerror = function () { mal(r.error); };
+      r.onsuccess = function () { bd = r.result; bd.onversionchange = function () { bd.close(); }; resolverBD(bd); ok(bd); };
+      r.onerror = function () { resolverBD(null); mal(r.error); };
     });
   }
   function op(almacen, modo, fn) {
@@ -1055,6 +1072,61 @@
     topo: { nombre: "Topo", maxzoom: 17,
       url: "https://www.ign.es/wmts/mapa-raster?layer=MTN&style=default&tilematrixset=GoogleMapsCompatible&Service=WMTS&Request=GetTile&Version=1.0.0&Format=image/jpeg&TileMatrix={z}&TileCol={x}&TileRow={y}" }
   };
+
+  // ---------- Teselas: primero las guardadas en el móvil, si no, internet (0.4) ----------
+  var resolverBD, bdListoP = new Promise(function (ok) { resolverBD = ok; });
+  var ultimoFalloTesela = 0;
+  function urlRedTesela(capa, z, x, y) { return CAPAS[capa].url.replace("{z}", z).replace("{x}", x).replace("{y}", y); }
+  maplibregl.addProtocol("derr", function (params, ac) {
+    var m = /^derr:\/\/([a-z]+)\/(\d+)\/(\d+)\/(\d+)/.exec(params.url);
+    if (!m || !CAPAS[m[1]]) return Promise.reject(new Error("tesela"));
+    var capa = m[1], z = +m[2], x = +m[3], y = +m[4];
+    return bdListoP.then(function (d) {
+      if (!d) return null;
+      return new Promise(function (ok) {
+        try {
+          var r = d.transaction("teselas", "readonly").objectStore("teselas").get(capa + "/" + z + "/" + x + "/" + y);
+          r.onsuccess = function () { ok(r.result || null); }; r.onerror = function () { ok(null); };
+        } catch (e) { ok(null); }
+      });
+    }).then(function (guardada) {
+      if (guardada) return { data: guardada };
+      return fetch(urlRedTesela(capa, z, x, y), { signal: ac.signal }).then(function (r) {
+        if (!r.ok) throw new Error("http " + r.status);
+        return r.arrayBuffer();
+      }).then(function (b) { return { data: b }; }, function (e) {
+        if (ac.signal.aborted) throw e;
+        ultimoFalloTesela = Date.now();
+        return teselaMadre(capa, z, x, y).then(function (b) { if (b) return { data: b }; throw e; });
+      });
+    });
+  });
+  // Sin conexión y sin la tesela: se usa la «madre» guardada (más lejana) ampliada, así se ve borroso y no vacío
+  function leerTesela(d, clave) {
+    return new Promise(function (ok) {
+      try { var r = d.transaction("teselas", "readonly").objectStore("teselas").get(clave); r.onsuccess = function () { ok(r.result || null); }; r.onerror = function () { ok(null); }; } catch (e) { ok(null); }
+    });
+  }
+  function teselaMadre(capa, z, x, y) {
+    return bdListoP.then(function (d) {
+      if (!d || typeof OffscreenCanvas === "undefined") return null;
+      var k = 1;
+      function probar() {
+        if (k > 8 || z - k < 6) return null;
+        var zz = z - k, xx = x >> k, yy = y >> k;
+        return leerTesela(d, capa + "/" + zz + "/" + xx + "/" + yy).then(function (buf) {
+          if (!buf) { k++; return probar(); }
+          return createImageBitmap(new Blob([buf])).then(function (img) {
+            var n = Math.pow(2, k), t = 256 / n, c = new OffscreenCanvas(256, 256), g = c.getContext("2d");
+            g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
+            g.drawImage(img, (x - xx * n) * t, (y - yy * n) * t, t, t, 0, 0, 256, 256);
+            return c.convertToBlob({ type: "image/jpeg", quality: 0.8 }).then(function (b) { return b.arrayBuffer(); });
+          });
+        });
+      }
+      return probar();
+    }).catch(function () { return null; });
+  }
   var CITA = 'Mapas © <a href="https://www.ign.es" target="_blank" rel="noopener">Instituto Geográfico Nacional</a> (CC BY 4.0)';
 
   var capaActual = leer("capa", "satelite");
@@ -1067,7 +1139,7 @@
   var vacio = { type: "FeatureCollection", features: [] };
   var fuentes = {}, capas = [];
   Object.keys(CAPAS).forEach(function (id) {
-    fuentes[id] = { type: "raster", tiles: [CAPAS[id].url], tileSize: 256, maxzoom: CAPAS[id].maxzoom, attribution: CITA };
+    fuentes[id] = { type: "raster", tiles: ["derr://" + id + "/{z}/{x}/{y}"], tileSize: 256, maxzoom: CAPAS[id].maxzoom, attribution: CITA };
     capas.push({ id: id, type: "raster", source: id, layout: { visibility: id === capaActual ? "visible" : "none" } });
   });
   fuentes.vista = { type: "geojson", data: vacio };
@@ -1625,7 +1697,7 @@
     var puntos = res.puntos, c = res.c, capa = CAPAS[capaActual];
     var buenos = puntos.filter(function (p) { return p.acc <= PRECISION_MAX; });
     var f = {
-      fondo: { type: "raster", tiles: [capa.url], tileSize: 256, maxzoom: capa.maxzoom, attribution: CITA },
+      fondo: { type: "raster", tiles: ["derr://" + capaActual + "/{z}/{x}/{y}"], tileSize: 256, maxzoom: capa.maxzoom, attribution: CITA },
       sal: { type: "geojson", data: lineaDe(puntos) }
     };
     var l = [
@@ -1925,7 +1997,7 @@
     var html =
       '<div class="grupo">Mapa</div>' +
       '<div class="seg" role="group" aria-label="Capa del mapa" style="margin: 4px 14px 8px"><button id="aj-capa-satelite"' + (capaActual === "satelite" ? ' class="sel"' : '') + '>Satélite</button><button id="aj-capa-topo"' + (capaActual === "topo" ? ' class="sel"' : '') + '>Topográfico</button></div>' +
-      filaGris("Descargas sin conexión", "4", "Por ruta o por zona") +
+      filaAj("Mapas sin conexión", '<span id="aj-zonas-v">' + resumenZonas() + '</span>', 'id="aj-zonas"') +
       '<div class="grupo">Navegación</div>' +
       filaAj("Clave de openrouteservice", claveOculta(), 'id="aj-clave"') +
       '<span class="nota-aj">Necesaria para que «Seguir camino» calcule el camino (con conexión).</span>' +
@@ -2393,7 +2465,7 @@
         guardarRuta(r).then(function () {
           trasAtras = function () {
             terminarEditor();
-            cerrarEditor(function () { pestanaRutas = "rutas"; guardar("pestanaRutas", "rutas"); pintarBotonRutas(); pintarRutas(); toast("Ruta guardada"); });
+            cerrarEditor(function () { pestanaRutas = "rutas"; guardar("pestanaRutas", "rutas"); pintarBotonRutas(); pintarRutas(); toast("Ruta guardada"); setTimeout(function () { ofrecerMapa(r); }, 600); });
           };
           history.back();
         }).catch(function () { toast("No se pudo guardar la ruta"); });
@@ -2535,8 +2607,10 @@
       '<p class="pista">' + km(r.dist) + ' km · +' + Math.round(r.subida) + ' m · −' + Math.round(r.bajada) + ' m · creada el ' + fechaHora(r.creada) + '</p>' +
       (r.origen ? '<p class="pista">Importada de «' + esc(r.origen.archivo) + '»' + (r.sitios && r.sitios.length ? ' · ' + r.sitios.length + ' punto(s) sueltos' : '') + '</p>' : '') +
       '<div class="acciones"><button class="ok" id="fr-ini">Iniciar ruta</button><button id="fr-ver">Ver en el mapa</button></div>' +
+      '<div class="acciones"><button id="fr-mapa">Mapa sin conexión</button></div>' +
       '<div class="acciones"><button id="fr-editar">Editar</button><button id="fr-ren">Renombrar</button><button class="peligro" id="fr-borrar">Borrar</button></div>', "Ficha de ruta", function () {
       $("#fr-x").onclick = cerrarHoja;
+      $("#fr-mapa").onclick = function () { ofrecerMapa(r); };
       $("#fr-editar").onclick = function () { editarRuta(r); };
       $("#fr-ini").onclick = function () { iniciarRuta(r); };
       $("#fr-ver").onclick = function () { r.usada = Date.now(); guardarRuta(r); desenrollar(function () { verRuta(r); }); };
@@ -4156,7 +4230,15 @@
         [69, "Modo oscuro", "Pantalla negra; el primer toque solo ilumina; a los 5 s sin tocar vuelve al negro."],
         [70, "Modo oscuro grabando", "Tras un rato en negro, el resumen al quitarlo dice que no hubo huecos."],
         [71, "Batería en modo oscuro", "Apunta cuánto baja en una hora."],
-        [72, "Novedades y limpieza", "La primera vez sale «Nuevo en la 0.3.1», solo una vez; en Comprobar no salen los puntos ya comprobados."]] }
+        [72, "Novedades y limpieza", "La primera vez sale «Nuevo en la 0.3.1», solo una vez; en Comprobar no salen los puntos ya comprobados."]] },
+      { g: "0.4: mapas sin conexión", items: [
+        [73, "Dibujar una zona y descargarla", "Ajustes → Mapas sin conexión → Nueva zona: sale un cuadrado con 4 puntos y arriba km², teselas y tamaño. «Descargar…» pide nombre y baja."],
+        [74, "Puntos de la zona", "Arrastrar un punto lo mueve; tocar cerca de un lado añade uno; mantener pulsado un punto lo quita (mínimo 3)."],
+        [75, "Progreso, pausa y seguir", "Sale la barra con el porcentaje. «Pausar» y luego «Seguir» (en la zona) continúa sin repetir lo ya bajado."],
+        [76, "Sin conexión (modo avión)", "Dentro de la zona el mapa se ve a todo detalle, satélite y topo. Fuera, borroso y no vacío (esto último es una suposición a comprobar)."],
+        [77, "Ruta: ofrecer su mapa", "Al guardar una ruta sale «¿Descargar el mapa de esta ruta?» con margen ajustable y tamaño; también en su ficha."],
+        [78, "Borrar una zona", "En la zona, «Borrar del móvil» libera el espacio (Ajustes muestra el total)."],
+        [79, "Aviso del borde", "Sin conexión y con una zona completa, avisa al acercarte a menos de 200 m del borde y al salir."]] }
     ]
   };
   var comp = leer("comprobar", { listas: {} }), vistaMejoras = "mejoras";
@@ -4626,6 +4708,533 @@
     });
   }
   $("#btn-mejoras").addEventListener("click", abrirMejoras);
+  // ---------- Mapas sin conexión (0.4) ----------
+  var ZMIN = 8, ZDETALLE = 15, COLCHON_M = 2000, MAX_TESELAS = 1500000, ANCHOS = [200, 300, 500, 1000, 2000, 3000, 5000];
+  var CAPAS_DESC = ["satelite", "topo"], SUPUESTO = { satelite: 25000, topo: 25000 };
+  var zonas = [], desc = { activo: false }, dib = null, dibVisible = false, medias = {}, zEstado = null, relojVista = null;
+
+  function mxT(lng, z) { return (lng + 180) / 360 * Math.pow(2, z); }
+  function myT(lat, z) { var s = Math.sin(lat * Math.PI / 180); return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * Math.pow(2, z); }
+  function pesoTxt(b) {
+    if (b >= 1e9) return (b / 1e9).toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " GB";
+    if (b >= 1e6) return Math.round(b / 1e6).toLocaleString("es-ES") + " MB";
+    return Math.max(1, Math.round(b / 1e3)) + " KB";
+  }
+  function nm(n) { return Math.round(n).toLocaleString("es-ES"); }
+  function mezclarInt(a) {
+    a.sort(function (p, q) { return p[0] - q[0]; });
+    var r = [];
+    a.forEach(function (s) { var u = r[r.length - 1]; if (u && s[0] <= u[1] + 1) { if (s[1] > u[1]) u[1] = s[1]; } else r.push([s[0], s[1]]); });
+    return r;
+  }
+  // Teselas de una zona dibujada: por cada fila de teselas, los tramos de columnas que toca el polígono
+  function filasPoligono(pts, z) {
+    var n = pts.length, px = [], py = [], N = Math.pow(2, z), filas = {}, i;
+    pts.forEach(function (p) { px.push(mxT(p[0], z)); py.push(myT(p[1], z)); });
+    var y0 = Math.max(0, Math.floor(Math.min.apply(null, py))), y1 = Math.min(N - 1, Math.floor(Math.max.apply(null, py)));
+    for (var y = y0; y <= y1; y++) {
+      var ts = [y + 1e-9, y + 1 - 1e-9], sp = [];
+      for (i = 0; i < n; i++) if (py[i] > y && py[i] < y + 1) ts.push(py[i] - 1e-9, py[i] + 1e-9);
+      ts.forEach(function (t) {
+        if (t < y || t > y + 1) return;
+        var xs = [];
+        for (var a = 0; a < n; a++) {
+          var b = (a + 1) % n, ya = py[a], yb = py[b];
+          if ((ya <= t && yb > t) || (yb <= t && ya > t)) xs.push(px[a] + (t - ya) / (yb - ya) * (px[b] - px[a]));
+        }
+        xs.sort(function (p, q) { return p - q; });
+        for (var k = 0; k + 1 < xs.length; k += 2) sp.push([Math.max(0, Math.floor(xs[k])), Math.min(N - 1, Math.floor(xs[k + 1]))]);
+      });
+      if (sp.length) filas[y] = mezclarInt(sp);
+    }
+    return filas;
+  }
+  // Teselas de una franja de «ancho» metros a cada lado de una línea
+  function filasRuta(linea, ancho, z) {
+    var N = Math.pow(2, z), latM = linea.reduce(function (s, p) { return s + p[1]; }, 0) / linea.length;
+    var tileM = 40075016.686 * Math.cos(latM * Math.PI / 180) / N, w0 = ancho / tileM, paso = Math.max(0.5, w0 * 0.3), w = w0 + 0.36, filas = {};
+    var q = linea.map(function (p) { return [mxT(p[0], z), myT(p[1], z)]; });
+    function marca(sx, sy) {
+      var ya = Math.max(0, Math.floor(sy - w)), yb = Math.min(N - 1, Math.floor(sy + w));
+      for (var y = ya; y <= yb; y++) {
+        var dy = Math.max(y - sy, 0, sy - y - 1); if (dy > w) continue;
+        var dx = Math.sqrt(w * w - dy * dy);
+        (filas[y] || (filas[y] = [])).push([Math.max(0, Math.floor(sx - dx)), Math.min(N - 1, Math.floor(sx + dx))]);
+      }
+    }
+    if (q.length === 1) marca(q[0][0], q[0][1]);
+    for (var i = 0; i + 1 < q.length; i++) {
+      var dx = q[i + 1][0] - q[i][0], dy = q[i + 1][1] - q[i][1], pasos = Math.max(1, Math.ceil(Math.hypot(dx, dy) / paso));
+      for (var s = 0; s <= pasos; s++) marca(q[i][0] + dx * s / pasos, q[i][1] + dy * s / pasos);
+    }
+    Object.keys(filas).forEach(function (y) { filas[y] = mezclarInt(filas[y]); });
+    return filas;
+  }
+  function contarFilas(f) { var n = 0; Object.keys(f).forEach(function (y) { f[y].forEach(function (s) { n += s[1] - s[0] + 1; }); }); return n; }
+  function cajaDe(pts) {
+    var b = { w: 180, e: -180, s: 90, n: -90 };
+    pts.forEach(function (p) { b.w = Math.min(b.w, p[0]); b.e = Math.max(b.e, p[0]); b.s = Math.min(b.s, p[1]); b.n = Math.max(b.n, p[1]); });
+    return b;
+  }
+  function puntosDeZona(z) { return z.tipo === "ruta" ? z.linea : z.pts; }
+  function filasNivel(zona, z) {
+    if (zona.tipo === "ruta") return filasRuta(zona.linea, z >= ZDETALLE ? zona.ancho : zona.ancho + COLCHON_M, z);
+    if (z >= ZDETALLE) return filasPoligono(zona.pts, z);
+    // Colchón: niveles lejanos de una caja algo mayor, para que más allá del borde el mapa salga borroso y no vacío
+    var b = cajaDe(zona.pts), dl = COLCHON_M / 111320, dn = dl / Math.cos((b.n + b.s) / 2 * Math.PI / 180);
+    return filasPoligono([[b.w - dn, b.s - dl], [b.e + dn, b.s - dl], [b.e + dn, b.n + dl], [b.w - dn, b.n + dl]], z);
+  }
+  function niveles(zona, fn) { for (var z = ZMIN; z <= 19; z++) zona.capas.forEach(function (c, ci) { if (z <= CAPAS[c].maxzoom) fn(c, ci, z, filasNivel(zona, z)); }); }
+  function resumenTeselas(zona) {
+    var r = { total: 0 };
+    zona.capas.forEach(function (c) { r[c] = 0; });
+    niveles(zona, function (c, ci, z, f) { var n = contarFilas(f); r[c] += n; r.total += n; });
+    return r;
+  }
+  function listaTeselas(zona) {
+    var niv = [], total = 0;
+    niveles(zona, function (c, ci, z, f) { var n = contarFilas(f); niv.push({ ci: ci, z: z, f: f }); total += n; });
+    var a = new Int32Array(total * 4), k = 0;
+    niv.forEach(function (v) {
+      Object.keys(v.f).forEach(function (y) { v.f[y].forEach(function (s) { for (var x = s[0]; x <= s[1]; x++) { a[k++] = v.ci; a[k++] = v.z; a[k++] = x; a[k++] = +y; } }); });
+    });
+    return a;
+  }
+  function claveL(zona, l, o) { return zona.capas[l[o]] + "/" + l[o + 1] + "/" + l[o + 2] + "/" + l[o + 3]; }
+
+  // ----- Almacén -----
+  function guardarZona(z) { return op("zonas", "readwrite", function (tx) { tx.objectStore("zonas").put(z); }); }
+  function cargarZonas() {
+    return op("zonas", "readonly", function (tx) { return tx.objectStore("zonas").getAll(); }).then(function (l) {
+      zonas = l || [];
+      zonas.forEach(function (z) { if (z.estado === "descargando") { z.estado = "pausada"; guardarZona(z); } });
+    });
+  }
+  function clavesGuardadas() {
+    return op("teselas", "readonly", function (tx) { return tx.objectStore("teselas").getAllKeys(); }).then(function (k) { return new Set(k); });
+  }
+  function guardarLote(b) {
+    return new Promise(function (ok, mal) {
+      try {
+        var tx = bd.transaction("teselas", "readwrite"), s = tx.objectStore("teselas");
+        b.forEach(function (p) { s.put(p[1], p[0]); });
+        tx.oncomplete = function () { ok(); };
+        tx.onerror = tx.onabort = function () { mal(tx.error); };
+      } catch (e) { mal(e); }
+    });
+  }
+  function bajarTesela(capa, z, x, y) {
+    var ctl = new AbortController(), t = setTimeout(function () { ctl.abort(); }, 20000);
+    return fetch(urlRedTesela(capa, z, x, y), { signal: ctl.signal }).then(function (r) {
+      if (r.status === 404) { clearTimeout(t); return { vacia: true }; }
+      if (!r.ok) { var e = new Error("http " + r.status); e.limite = r.status === 429 || r.status === 503; throw e; }
+      if ((r.headers.get("content-type") || "").indexOf("image") !== 0) throw new Error("tipo");
+      return r.arrayBuffer().then(function (b) { clearTimeout(t); return b.byteLength ? { b: b } : { vacia: true }; });
+    }, function (e) { clearTimeout(t); throw e; });
+  }
+
+  // ----- Tamaño estimado: media de teselas reales de la zona -----
+  function centroide(z) { var b = cajaDe(puntosDeZona(z)); return [(b.w + b.e) / 2, (b.s + b.n) / 2]; }
+  function medirCapa(zona, capa) {
+    var c = centroide(zona), m = medias[capa];
+    if (m && distancia({ lng: m.lng, lat: m.lat }, { lng: c[0], lat: c[1] }) < 20000) return Promise.resolve(m.b);
+    var z = CAPAS[capa].maxzoom, f = filasNivel(zona, z), ys = Object.keys(f), pick = [];
+    for (var i = 0; i < 5 && ys.length; i++) {
+      var y = ys[Math.min(ys.length - 1, Math.floor((i + 0.5) * ys.length / 5))], s = f[y][0];
+      pick.push([Math.floor((s[0] + s[1]) / 2), +y]);
+    }
+    return Promise.all(pick.map(function (p) { return bajarTesela(capa, z, p[0], p[1]).then(function (r) { return r.b ? r.b.byteLength : null; }, function () { return null; }); })).then(function (l) {
+      l = l.filter(function (v) { return v; });
+      if (!l.length) return null;
+      var b = l.reduce(function (a, v) { return a + v; }, 0) / l.length;
+      medias[capa] = { b: b, n: l.length, lng: c[0], lat: c[1] };
+      return b;
+    });
+  }
+  function estimar(zona) {
+    var r = resumenTeselas(zona);
+    return Promise.all(zona.capas.map(function (c) { return medirCapa(zona, c); })).then(function (m) {
+      var bytes = 0, medido = true;
+      zona.capas.forEach(function (c, i) { var avg = m[i]; if (!avg) { medido = false; avg = SUPUESTO[c]; } bytes += r[c] * avg; });
+      return { r: r, bytes: bytes, medido: medido };
+    });
+  }
+  function libreTxt() {
+    if (!(navigator.storage && navigator.storage.estimate)) return Promise.resolve(null);
+    return navigator.storage.estimate().then(function (e) { return e.quota && e.usage !== undefined ? e.quota - e.usage : null; }, function () { return null; });
+  }
+
+  // ----- Geometría -----
+  function aMetros(pts, lng0, lat0) { var k = Math.cos(lat0 * Math.PI / 180) * 111320; return pts.map(function (p) { return [(p[0] - lng0) * k, (p[1] - lat0) * 111320]; }); }
+  function distSeg(px, py, a, b) {
+    var dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy, t = l2 ? Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / l2)) : 0;
+    return Math.hypot(px - a[0] - t * dx, py - a[1] - t * dy);
+  }
+  function areaKm2(pts) {
+    var q = aMetros(pts, pts[0][0], pts[0][1]), s = 0;
+    for (var i = 0; i < q.length; i++) { var j = (i + 1) % q.length; s += q[i][0] * q[j][1] - q[j][0] * q[i][1]; }
+    return Math.abs(s) / 2 / 1e6;
+  }
+  function cuadrado(lng, lat, lado) { var h = lado / 2, dl = h / 111320, dn = dl / Math.cos(lat * Math.PI / 180); return [[lng - dn, lat + dl], [lng + dn, lat + dl], [lng + dn, lat - dl], [lng - dn, lat - dl]]; }
+  // Dentro de la zona y a cuántos metros del borde (de la ruta, si la zona es una franja)
+  function posicionEnZona(z, pt) {
+    if (z.tipo === "ruta") {
+      var q = aMetros(z.linea, pt.lng, pt.lat), d = 1e18;
+      for (var i = 0; i + 1 < q.length; i++) d = Math.min(d, distSeg(0, 0, q[i], q[i + 1]));
+      return { dentro: d <= z.ancho, margen: z.ancho - d, umbral: Math.min(200, Math.max(60, z.ancho * 0.35)) };
+    }
+    var p = aMetros(z.pts, pt.lng, pt.lat), dentro = false, dm = 1e18;
+    for (var a = 0, b = p.length - 1; a < p.length; b = a++) {
+      if ((p[a][1] > 0) !== (p[b][1] > 0) && 0 < (p[b][0] - p[a][0]) * (0 - p[a][1]) / (p[b][1] - p[a][1]) + p[a][0]) dentro = !dentro;
+      dm = Math.min(dm, distSeg(0, 0, p[a], p[b]));
+    }
+    return { dentro: dentro, margen: dentro ? dm : -dm, umbral: 200 };
+  }
+  function casco(linea) {
+    var lng0 = linea[0][0], lat0 = linea[0][1], k = Math.cos(lat0 * Math.PI / 180) * 111320, i;
+    var P = linea.map(function (p) { return [(p[0] - lng0) * k, (p[1] - lat0) * 111320]; }).sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+    function cr(o, a, b) { return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]); }
+    var lo = [], up = [];
+    for (i = 0; i < P.length; i++) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], P[i]) <= 0) lo.pop(); lo.push(P[i]); }
+    for (i = P.length - 1; i >= 0; i--) { while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], P[i]) <= 0) up.pop(); up.push(P[i]); }
+    up.pop(); lo.pop();
+    var H = lo.concat(up);
+    if (H.length < 3) return null;
+    while (H.length > 10) {
+      var mi = 0, ma = 1e18;
+      for (i = 0; i < H.length; i++) { var ar = Math.abs(cr(H[(i + H.length - 1) % H.length], H[i], H[(i + 1) % H.length])); if (ar < ma) { ma = ar; mi = i; } }
+      H.splice(mi, 1);
+    }
+    var cx = 0, cy = 0; H.forEach(function (v) { cx += v[0] / H.length; cy += v[1] / H.length; });
+    return H.map(function (v) { var dx = v[0] - cx, dy = v[1] - cy, d = Math.hypot(dx, dy) || 1; return [lng0 + (v[0] + dx / d * 1000) / k, lat0 + (v[1] + dy / d * 1000) / 111320]; });
+  }
+  function lineaFina(linea) {
+    var out = [], u = null;
+    linea.forEach(function (p, i) {
+      var q = [Math.round(p[0] * 1e5) / 1e5, Math.round(p[1] * 1e5) / 1e5];
+      if (!u || i === linea.length - 1 || distancia({ lng: u[0], lat: u[1] }, { lng: q[0], lat: q[1] }) >= 15) { out.push(q); u = q; }
+    });
+    return out;
+  }
+
+  // ----- Dibujar la zona en el mapa -----
+  function datosDib() {
+    var pts = dib.pts, g = { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [pts.concat([pts[0]])] } }] };
+    mapa.getSource("zona-dib").setData(g);
+  }
+  function marcasDib() {
+    dib.marcas.forEach(function (m) { m.remove(); }); dib.marcas = [];
+    dib.pts.forEach(function (p, i) {
+      var el = document.createElement("div"); el.className = "vz"; el.setAttribute("aria-label", "Punto " + (i + 1));
+      var m = new maplibregl.Marker({ element: el, draggable: true }).setLngLat(p).addTo(mapa);
+      m.on("drag", function () { var ll = m.getLngLat(); dib.pts[i] = [ll.lng, ll.lat]; datosDib(); });
+      m.on("dragend", cifrasDib);
+      el.addEventListener("pointerdown", function (e) {
+        var sx = e.clientX, sy = e.clientY, t = setTimeout(function () { quitar(); quitarVertice(i); }, 650);
+        function mover(ev) { if (Math.hypot(ev.clientX - sx, ev.clientY - sy) > 10) quitar(); }
+        function quitar() { clearTimeout(t); window.removeEventListener("pointermove", mover); window.removeEventListener("pointerup", quitar); window.removeEventListener("pointercancel", quitar); m.off("dragstart", quitar); }
+        window.addEventListener("pointermove", mover); window.addEventListener("pointerup", quitar); window.addEventListener("pointercancel", quitar); m.on("dragstart", quitar);
+      });
+      el.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+      dib.marcas.push(m);
+    });
+  }
+  function quitarVertice(i) {
+    if (!dib) return;
+    if (dib.pts.length <= 3) { toast("Una zona necesita al menos 3 puntos"); return; }
+    dib.pts.splice(i, 1); marcasDib(); datosDib(); cifrasDib(); if (navigator.vibrate) navigator.vibrate(40);
+  }
+  function cifrasDib() {
+    var v = ++dib.vez, ps = dib.pts.slice(), zona = { tipo: "poligono", pts: ps, capas: CAPAS_DESC };
+    $("#zb-cifras").textContent = areaKm2(ps).toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " km² · calculando…";
+    $("#zb-desc").disabled = true;
+    setTimeout(function () {
+      if (!dib || v !== dib.vez) return;
+      var r = resumenTeselas(zona), txt = areaKm2(ps).toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " km² · " + nm(r.total) + " teselas";
+      $("#zb-cifras").textContent = txt + " · midiendo…";
+      estimar(zona).then(function (e) {
+        if (!dib || v !== dib.vez) return;
+        $("#zb-cifras").textContent = txt + " · ≈ " + pesoTxt(e.bytes) + (e.medido ? "" : " (sin medir)");
+        $("#zb-desc").disabled = r.total > MAX_TESELAS;
+        if (r.total > MAX_TESELAS) $("#zb-cifras").textContent = txt + " · demasiado grande";
+      });
+    }, 60);
+  }
+  function entrarDibujo(ini) {
+    if (dibVisible) return;
+    soltarMapa(); quitarVistaZona();
+    var c = mapa.getCenter();
+    dib = { pts: ini || cuadrado(c.lng, c.lat, 8000), marcas: [], vez: 0 };
+    history.pushState({ capa: "zona" }, ""); dibVisible = true; pantalla = "Dibujar zona";
+    document.body.classList.add("dibujando");
+    $("#zona-barra").hidden = false; $("#zona-pie").hidden = false;
+    mapaListo.then(function () {
+      if (!dib) return;
+      if (!mapa.getSource("zona-dib")) {
+        mapa.addSource("zona-dib", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+        mapa.addLayer({ id: "zona-dib-r", type: "fill", source: "zona-dib", paint: { "fill-color": "#6B3FD6", "fill-opacity": 0.18 } });
+        mapa.addLayer({ id: "zona-dib-l", type: "line", source: "zona-dib", paint: { "line-color": "#FFFFFF", "line-width": 4 } });
+        mapa.addLayer({ id: "zona-dib-l2", type: "line", source: "zona-dib", paint: { "line-color": "#6B3FD6", "line-width": 2.5 } });
+      }
+      var b = cajaDe(dib.pts);
+      mapa.fitBounds([[b.w, b.s], [b.e, b.n]], { padding: { top: 100, bottom: 150, left: 40, right: 40 }, duration: 0 });
+      marcasDib(); datosDib(); cifrasDib();
+    });
+  }
+  function quitarDibujo() {
+    if (!dib) return;
+    dib.marcas.forEach(function (m) { m.remove(); });
+    if (mapa.getSource("zona-dib")) mapa.getSource("zona-dib").setData({ type: "FeatureCollection", features: [] });
+    dib = null; dibVisible = false; pantalla = "Mapa";
+    document.body.classList.remove("dibujando"); $("#zona-barra").hidden = true; $("#zona-pie").hidden = true;
+  }
+  mapaListo.then(function () {
+    mapa.on("click", function (e) {
+      if (!dib || !dibVisible || hojaAbierta) return;
+      var tg = e.originalEvent && e.originalEvent.target; if (tg && tg.closest && tg.closest(".vz")) return;
+      var p = e.point, best = null, n = dib.pts.length;
+      for (var i = 0; i < n; i++) {
+        var A = mapa.project(dib.pts[i]), B = mapa.project(dib.pts[(i + 1) % n]), dx = B.x - A.x, dy = B.y - A.y, l2 = dx * dx + dy * dy;
+        var t = l2 ? Math.max(0, Math.min(1, ((p.x - A.x) * dx + (p.y - A.y) * dy) / l2)) : 0, d = Math.hypot(p.x - A.x - t * dx, p.y - A.y - t * dy);
+        if (!best || d < best.d) best = { d: d, i: i, x: A.x + t * dx, y: A.y + t * dy };
+      }
+      if (!best || best.d > 32) { toast("Toca cerca de un lado para añadir un punto"); return; }
+      if (n >= 30) { toast("Máximo 30 puntos"); return; }
+      var ll = mapa.unproject([best.x, best.y]);
+      dib.pts.splice(best.i + 1, 0, [ll.lng, ll.lat]); marcasDib(); datosDib(); cifrasDib();
+    });
+  });
+  $("#zb-cancel").onclick = function () { history.back(); };
+  $("#zb-desc").onclick = function () {
+    if (!dib) return;
+    hojaConfirmarZona({ tipo: "poligono", pts: dib.pts.slice() }, "Zona " + new Date().toLocaleDateString("es-ES", { day: "numeric", month: "short" }), cerrarHoja);
+  };
+
+  // ----- Confirmar y descargar -----
+  function hojaConfirmarZona(base, nombreDef, volver, despuesDeHoja) {
+    var zona = { tipo: base.tipo, pts: base.pts, linea: base.linea, ancho: base.ancho, capas: CAPAS_DESC.slice() }, listo = null;
+    abrirHoja('<h2>Descargar mapa sin conexión</h2><label class="f" for="dz-n">Nombre</label><input id="dz-n" class="fs-campo" type="text" maxlength="40" value="' + esc(nombreDef) + '">' +
+      '<p class="pista" id="dz-info">Calculando el tamaño…</p><div id="dz-av"></div>' +
+      '<p class="pista">Satélite y topográfico, al máximo detalle, más unos niveles lejanos de colchón. Mantén la app abierta y la pantalla encendida mientras baja; se puede pausar y seguir. Mapas © Instituto Geográfico Nacional (CC BY 4.0).</p>' +
+      '<div class="acciones"><button id="dz-no">Cancelar</button><button class="ok" id="dz-si" disabled>Descargar</button></div>', "Descargar zona", function () {
+      $("#dz-no").onclick = volver || cerrarHoja;
+      Promise.all([estimar(zona), libreTxt()]).then(function (v) {
+        var e = v[0], libre = v[1];
+        if (!document.body.contains($("#dz-info"))) return;
+        var cap = zona.capas.map(function (c) { return nm(e.r[c]) + " " + (c === "satelite" ? "satélite" : "topo"); }).join(" + ");
+        $("#dz-info").innerHTML = 'Teselas: <b>' + cap + '</b>.<br>Tamaño: <b>≈ ' + pesoTxt(e.bytes) + '</b> ' + (e.medido ? "(media de teselas reales de esta zona)" : "(sin medir, por falta de conexión: supongo 25 KB por tesela)") +
+          (libre !== null ? '.<br>Espacio libre que calcula el navegador: ' + pesoTxt(libre) : "") + '.';
+        var av = "";
+        if (e.r.total > MAX_TESELAS) av = '<p class="err">Es demasiado grande (más de ' + nm(MAX_TESELAS) + ' teselas). Achica la zona.</p>';
+        else {
+          if (e.bytes > 500e6) av += '<p class="pista">⚠ Pesa más de 500 MB. Tú decides.</p>';
+          if (libre !== null && e.bytes > libre * 0.9) av += '<p class="err">Puede que no quepa en el móvil.</p>';
+        }
+        $("#dz-av").innerHTML = av;
+        $("#dz-si").disabled = e.r.total > MAX_TESELAS;
+        listo = e;
+      });
+      $("#dz-si").onclick = function () {
+        if (!listo) return;
+        var now = Date.now(), z = { id: "z" + now, nombre: $("#dz-n").value.trim() || nombreDef, tipo: zona.tipo, pts: zona.pts, linea: zona.linea, ancho: zona.ancho, capas: zona.capas, creado: now, estado: "pendiente", total: listo.r.total, hechas: 0, bytes: 0 };
+        zonas.push(z);
+        guardarZona(z).then(function () {
+          trasAtras = function () { if (dibVisible) { trasAtras = function () { iniciarDescarga(z); }; history.back(); } else iniciarDescarga(z); };
+          cerrarHoja();
+        }).catch(function () { zonas = zonas.filter(function (x) { return x !== z; }); toast("No se ha podido guardar la zona"); });
+      };
+    });
+  }
+
+  // ----- Descarga -----
+  function pintarDesc() {
+    if (!desc.activo) return;
+    var p = desc.n ? Math.floor(desc.hechas / desc.n * 100) : 0;
+    $("#db-txt").textContent = "«" + desc.zona.nombre + "» " + p + " % · " + pesoTxt(desc.bytes) + (desc.fallidas ? " · " + desc.fallidas + " fallos" : "");
+    $("#db-i").style.width = p + "%";
+  }
+  function vaciarCola(forzar) {
+    if (desc.cola.length >= 40 || (forzar && desc.cola.length)) {
+      var lote = desc.cola.splice(0, desc.cola.length);
+      desc.lote = desc.lote.then(function () { return guardarLote(lote); }).catch(function () { desc.parar = true; desc.motivo = "no se ha podido guardar (¿no cabe en el móvil?)"; });
+    }
+    return desc.lote;
+  }
+  function trabajador() {
+    if (desc.parar || desc.sig >= desc.pend.length) return Promise.resolve();
+    var o = desc.pend[desc.sig++], L = desc.lista, c = desc.zona.capas[L[o]], z = L[o + 1], x = L[o + 2], y = L[o + 3];
+    return bajarTesela(c, z, x, y).then(function (r) {
+      desc.errSeg = 0;
+      if (r.b) { desc.cola.push([c + "/" + z + "/" + x + "/" + y, r.b]); desc.bytes += r.b.byteLength; }
+      desc.hechas++;
+      return vaciarCola(false);
+    }, function (e) {
+      desc.fallidas++; desc.errSeg++;
+      if (desc.errSeg >= 12) { desc.parar = true; desc.motivo = "sin conexión o el servidor no responde"; }
+      return new Promise(function (ok) { setTimeout(ok, e && e.limite ? 2500 : 400); });
+    }).then(function () {
+      if (Date.now() - desc.pintado > 300) { desc.pintado = Date.now(); pintarDesc(); }
+      if (Date.now() - desc.guardado > 15000) { desc.guardado = Date.now(); desc.zona.hechas = desc.hechas; desc.zona.bytes = desc.bytes; guardarZona(desc.zona); }
+      return new Promise(function (ok) { setTimeout(ok, 25); });
+    }).then(trabajador);
+  }
+  function iniciarDescarga(zona) {
+    if (desc.activo) { toast("Ya hay una descarga en marcha"); return; }
+    var lista = listaTeselas(zona), n = lista.length / 4;
+    if (n > MAX_TESELAS) { toast("Zona demasiado grande"); return; }
+    desc = { activo: true, zona: zona, parar: false, motivo: "", n: n, hechas: 0, bytes: zona.bytes || 0, fallidas: 0, errSeg: 0, cola: [], pend: [], sig: 0, pintado: 0, guardado: Date.now(), lote: Promise.resolve(), lista: lista };
+    zona.estado = "descargando"; zona.total = n; guardarZona(zona);
+    document.body.classList.add("descargando"); $("#desc-barra").hidden = false; $("#db-pausa").textContent = "Pausar"; gestionarPantalla();
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
+    pintarDesc();
+    clavesGuardadas().then(function (ya) {
+      for (var i = 0; i < n; i++) { if (ya.has(claveL(zona, lista, i * 4))) desc.hechas++; else desc.pend.push(i * 4); }
+      pintarDesc();
+      var t = []; for (var w = 0; w < 4; w++) t.push(trabajador());
+      return Promise.all(t);
+    }).then(finDescarga, function () { desc.parar = true; desc.motivo = "error interno"; return finDescarga(); });
+  }
+  function finDescarga() {
+    return vaciarCola(true).then(function () {
+      var z = desc.zona, motivo = desc.motivo;
+      z.bytes = desc.bytes; z.hechas = desc.hechas; z.fallidas = desc.fallidas;
+      z.estado = desc.parar ? "pausada" : (desc.fallidas ? "fallos" : "completa");
+      return guardarZona(z).then(function () {
+        document.body.classList.remove("descargando"); $("#desc-barra").hidden = true; desc = { activo: false }; gestionarPantalla();
+        if (z.estado === "completa") { toast("Zona «" + z.nombre + "» descargada (" + pesoTxt(z.bytes) + ")"); if (navigator.vibrate) navigator.vibrate([80, 60, 80]); }
+        else if (z.estado === "pausada") toast("Descarga en pausa" + (motivo ? ": " + motivo : "") + ". Se sigue desde Ajustes → Mapas sin conexión");
+        else toast("Zona «" + z.nombre + "» con " + z.fallidas + " teselas sin bajar: pulsa «Seguir» para reintentar");
+        if (hojaAbierta && $("#hz-lista")) hojaZonas();
+        if ($("#aj-zonas-v")) $("#aj-zonas-v").textContent = resumenZonas();
+      });
+    });
+  }
+  $("#db-pausa").onclick = function () { if (desc.activo) { desc.parar = true; desc.motivo = ""; this.textContent = "Pausando…"; } };
+  $("#db-txt").onclick = function () { if (desc.activo && !hojaAbierta) hojaZona(desc.zona); };
+
+  // ----- Zonas descargadas -----
+  function estadoZonaTxt(z) {
+    var p = z.total ? Math.floor((z.hechas || 0) / z.total * 100) : 0;
+    if (desc.activo && desc.zona.id === z.id) return "Descargando: " + p + " %";
+    return { completa: "Completa", pausada: "Pausada: " + p + " %", fallos: "Con teselas sin bajar (" + p + " %)", pendiente: "Sin empezar" }[z.estado] || z.estado;
+  }
+  function resumenZonas() { return zonas.length ? zonas.length + (zonas.length === 1 ? " zona · " : " zonas · ") + pesoTxt(zonas.reduce(function (s, z) { return s + (z.bytes || 0); }, 0)) : "Ninguna"; }
+  function hojaZonas() {
+    abrirHoja('<div class="cab"><h2>Mapas sin conexión</h2><button class="cerrar" id="hz-x" aria-label="Cerrar">×</button></div>' +
+      '<p class="pista">' + (zonas.length ? resumenZonas() + ' en el móvil.' : 'Todavía no hay ninguna zona descargada.') + '</p><div id="hz-lista">' +
+      zonas.slice().sort(function (a, b) { return b.creado - a.creado; }).map(function (z) {
+        return '<button class="fila-lista" data-z="' + z.id + '"><span class="t"><span class="n">' + esc(z.nombre) + '</span><span class="s">' + estadoZonaTxt(z) + ' · ' + pesoTxt(z.bytes || 0) + '</span></span></button>';
+      }).join("") + '</div>' +
+      '<div class="acciones"><button class="ok" id="hz-nueva">Nueva zona (dibujar)</button></div>' +
+      '<p class="pista">Para una ruta, al guardarla te ofrece su mapa; también está en su ficha. Satélite y topográfico al máximo detalle.</p>', "Mapas sin conexión", function () {
+      $("#hz-x").onclick = cerrarHoja;
+      $("#hz-nueva").onclick = function () { desenrollar(function () { entrarDibujo(); }); };
+      $$("[data-z]").forEach(function (b) { b.onclick = function () { var z = zonas.filter(function (x) { return x.id === b.dataset.z; })[0]; if (z) hojaZona(z); }; });
+    });
+  }
+  function hojaZona(z) {
+    var activa = desc.activo && desc.zona.id === z.id;
+    abrirHoja('<div class="cab"><h2>' + esc(z.nombre) + '</h2><button class="cerrar" id="hzz-x" aria-label="Cerrar">×</button></div>' +
+      '<p class="pista">' + estadoZonaTxt(z) + ' · ' + pesoTxt(z.bytes || 0) + ' · ' + (z.tipo === "ruta" ? 'franja de ' + z.ancho + ' m a cada lado de una ruta' : 'zona dibujada, ' + areaKm2(z.pts).toLocaleString("es-ES", { maximumFractionDigits: 1 }) + ' km²') + ' · ' + fechaHora(z.creado) + '</p>' +
+      '<div class="acciones"><button id="hzz-ver">Ver en el mapa</button>' +
+      (activa ? '<button id="hzz-pausa">Pausar</button>' : (z.estado !== "completa" ? '<button class="ok" id="hzz-seguir">' + (z.estado === "pendiente" ? "Empezar" : "Seguir") + '</button>' : '')) + '</div>' +
+      '<div class="acciones"><button id="hzz-vol">Volver</button><button class="peligro" id="hzz-del">Borrar del móvil</button></div>', "Zona descargada", function () {
+      $("#hzz-x").onclick = cerrarHoja; $("#hzz-vol").onclick = hojaZonas;
+      $("#hzz-ver").onclick = function () { verZona(z); };
+      if ($("#hzz-pausa")) $("#hzz-pausa").onclick = function () { desc.parar = true; desc.motivo = ""; cerrarHoja(); };
+      if ($("#hzz-seguir")) $("#hzz-seguir").onclick = function () { trasAtras = function () { iniciarDescarga(z); }; cerrarHoja(); };
+      $("#hzz-del").onclick = function () {
+        if (activa) { toast("Pausa la descarga antes de borrar"); return; }
+        abrirHoja('<h2>¿Borrar «' + esc(z.nombre) + '»?</h2><p>Se liberan ' + pesoTxt(z.bytes || 0) + ' en el móvil. Podrás volver a descargarla del IGN con conexión.</p><div class="acciones"><button id="bz-no">Cancelar</button><button class="rojo" id="bz-si">Borrar</button></div>', "Borrar zona", function () {
+          $("#bz-no").onclick = function () { hojaZona(z); };
+          $("#bz-si").onclick = function () { this.disabled = true; this.textContent = "Borrando…"; borrarZona(z).then(function () { hojaZonas(); toast("Zona borrada"); }, function () { toast("No se ha podido borrar"); hojaZona(z); }); };
+        });
+      };
+    });
+  }
+  function borrarZona(z) {
+    var mias = listaTeselas(z), otras = new Set(), claves = [], i;
+    zonas.filter(function (o) { return o.id !== z.id; }).forEach(function (o) { var l = listaTeselas(o); for (var k = 0; k < l.length; k += 4) otras.add(claveL(o, l, k)); });
+    for (i = 0; i < mias.length; i += 4) { var k = claveL(z, mias, i); if (!otras.has(k)) claves.push(k); }
+    function lote(desde) {
+      if (desde >= claves.length) return Promise.resolve();
+      return new Promise(function (ok, mal) {
+        var tx = bd.transaction("teselas", "readwrite"), s = tx.objectStore("teselas");
+        claves.slice(desde, desde + 500).forEach(function (c) { s.delete(c); });
+        tx.oncomplete = function () { ok(); }; tx.onerror = tx.onabort = function () { mal(tx.error); };
+      }).then(function () { return lote(desde + 500); });
+    }
+    return lote(0).then(function () { return op("zonas", "readwrite", function (tx) { tx.objectStore("zonas").delete(z.id); }); }).then(function () { zonas = zonas.filter(function (o) { return o.id !== z.id; }); });
+  }
+  function quitarVistaZona() {
+    clearTimeout(relojVista);
+    if (typeof mapa !== "undefined" && mapa.getSource && mapa.getSource("zona-ver")) mapa.getSource("zona-ver").setData({ type: "FeatureCollection", features: [] });
+  }
+  function verZona(z) {
+    desenrollar(function () {
+      mapaListo.then(function () {
+        var g = z.tipo === "ruta" ? { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: z.linea } } : { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [z.pts.concat([z.pts[0]])] } };
+        if (!mapa.getSource("zona-ver")) {
+          mapa.addSource("zona-ver", { type: "geojson", data: g });
+          mapa.addLayer({ id: "zona-ver-r", type: "fill", source: "zona-ver", filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": "#6B3FD6", "fill-opacity": 0.12 } });
+          mapa.addLayer({ id: "zona-ver-l", type: "line", source: "zona-ver", paint: { "line-color": "#FFFFFF", "line-width": 3, "line-dasharray": [2, 1.5] } });
+        } else mapa.getSource("zona-ver").setData(g);
+        soltarMapa();
+        var b = cajaDe(puntosDeZona(z)); mapa.fitBounds([[b.w, b.s], [b.e, b.n]], { padding: rellenoVista(), duration: 500 });
+        clearTimeout(relojVista); relojVista = setTimeout(quitarVistaZona, 40000);
+      });
+    });
+  }
+
+  // ----- Mapa de una ruta -----
+  function ofrecerMapa(r) {
+    var linea = lineaFina(lineaRuta(r));
+    if (linea.length < 2) { toast("Esta ruta no tiene línea"); return; }
+    var i = 2, tok = 0;
+    abrirHoja('<h2>¿Descargar el mapa de esta ruta?</h2><p class="pista">«' + esc(r.nombre) + '» · ' + km(r.dist) + ' km</p>' +
+      '<label class="f" for="om-r">Margen a cada lado de la ruta: <b id="om-v"></b></label><input type="range" id="om-r" min="0" max="' + (ANCHOS.length - 1) + '" step="1" value="' + i + '" style="width:100%">' +
+      '<p class="pista" id="om-est">Calculando…</p>' +
+      '<div class="acciones"><button id="om-no">Ahora no</button><button class="ok" id="om-si" disabled>Descargar</button></div>' +
+      '<div class="acciones"><button id="om-dib">Dibujar una zona alrededor</button></div>', "Mapa de la ruta", function () {
+      function base() { return { tipo: "ruta", linea: linea, ancho: ANCHOS[i], capas: CAPAS_DESC.slice() }; }
+      function mide() {
+        var t = ++tok, z = base();
+        $("#om-v").textContent = ANCHOS[i] === 200 ? "solo la ruta (200 m)" : (ANCHOS[i] >= 1000 ? ANCHOS[i] / 1000 + " km" : ANCHOS[i] + " m");
+        $("#om-est").textContent = "Calculando…"; $("#om-si").disabled = true;
+        setTimeout(function () {
+          if (t !== tok || !document.body.contains($("#om-est"))) return;
+          var rs = resumenTeselas(z); $("#om-est").textContent = nm(rs.total) + " teselas · midiendo…";
+          estimar(z).then(function (e) {
+            if (t !== tok || !document.body.contains($("#om-est"))) return;
+            $("#om-est").textContent = nm(e.r.total) + " teselas · ≈ " + pesoTxt(e.bytes) + (e.medido ? "" : " (sin medir)");
+            $("#om-si").disabled = e.r.total > MAX_TESELAS;
+          });
+        }, 80);
+      }
+      mide();
+      $("#om-r").oninput = function () { i = +this.value; mide(); };
+      $("#om-no").onclick = cerrarHoja;
+      $("#om-si").onclick = function () { var b = base(); hojaConfirmarZona(b, "Ruta " + r.nombre, function () { ofrecerMapa(r); }); };
+      $("#om-dib").onclick = function () { var h = casco(lineaFina(lineaRuta(r))); desenrollar(function () { entrarDibujo(h); }); };
+    });
+  }
+
+  // ----- Aviso al acercarte al borde de una zona descargada -----
+  function revisarZonas(p) {
+    var cs = zonas.filter(function (z) { return z.estado === "completa"; });
+    if (!cs.length) { zEstado = null; return; }
+    var pt = { lng: p.coords.longitude, lat: p.coords.latitude }, mejor = null;
+    cs.forEach(function (z) { var r = posicionEnZona(z, pt); if (r.dentro && (!mejor || r.margen > mejor.margen)) mejor = r; });
+    var nuevo = !mejor ? "fuera" : (mejor.margen < mejor.umbral ? "borde" : "dentro");
+    if (zEstado && nuevo !== zEstado && (!navigator.onLine || Date.now() - ultimoFalloTesela < 90000)) {
+      if (nuevo === "borde" && zEstado === "dentro") toast("Cerca del borde de la zona descargada (a menos de " + Math.round(mejor ? mejor.umbral : 200) + " m)");
+      else if (nuevo === "fuera") toast("Has salido de la zona descargada: más allá el mapa saldrá borroso");
+      else if (nuevo === "dentro" && zEstado === "fuera") toast("Vuelves a la zona descargada");
+    }
+    zEstado = nuevo;
+  }
+
+
   // ---------- Limpieza al abrir: fuera lo ya solucionado ----------
   (function () {
     // Comprobar: los puntos que funcionan dejan de salir en la lista (la marca se conserva y sigue yendo en el envío)
@@ -4643,12 +5252,11 @@
   pintarPanelDatos();
 
   // ---------- Novedades: una vez por versión, al abrirla por primera vez ----------
-  var NOVEDADES = ["<b>Chincheta</b>: toca para guardar dónde estás; mantén pulsado para ponerle nombre, tipo, nota y foto.",
-    "<b>Sitios</b>: mapa y lista por cercanía, con «Ir hasta aquí», WhatsApp y Google Maps.",
-    "<b>Aviso</b> al pasar cerca de un sitio guardado (se cambia en Ajustes).",
-    "<b>Modo oscuro</b> para grabar con la pantalla en negro (en Ajustes).",
-    "<b>Limpieza</b>: lo que ya funciona sale de «Comprobar»; las mejoras resueltas o descartadas se borran al abrir, si ya se enviaron.",
-    "Para probarlo: puntos 62 a 72 de «Comprobar»."];
+  var NOVEDADES = ["<b>Mapas sin conexión (beta)</b>: en Ajustes → «Mapas sin conexión» dibujas una zona con puntos y bajas el satélite y el topográfico al máximo detalle.",
+    "Al guardar una ruta te ofrece bajar su mapa, con el margen que elijas.",
+    "Con barra de progreso, pausa y seguir donde se quedó. Se borra desde la misma pantalla.",
+    "Más allá de la zona el mapa sale borroso (si funciona como espero: es lo que hay que comprobar) y avisa al acercarte al borde.",
+    "Para probarlo: puntos 73 a 79 de «Comprobar»."];
   function mostrarNovedades() {
     if (leer("versionVista", "") === VERSION_APP || hojaAbierta) return;
     abrirHoja('<h2>Nuevo en la ' + VERSION_APP + '</h2><ul style="padding-left:20px;line-height:1.45">' + NOVEDADES.map(function (n) { return '<li>' + n + '</li>'; }).join("") + '</ul><div class="acciones"><button class="ok" id="nov-ok">Vale</button></div>', "Novedades", function () {
@@ -4658,7 +5266,7 @@
   }
 
   // ---------- Al abrir: grabación sin terminar ----------
-  abrirBD().then(function () { cargarSitios().catch(function (e) { window.__anotarFallo("sitios", e); }); return todosRec(); }).then(function (lista) {
+  abrirBD().then(function () { cargarSitios().catch(function (e) { window.__anotarFallo("sitios", e); }); cargarZonas().catch(function (e) { window.__anotarFallo("zonas", e); }); return todosRec(); }).then(function (lista) {
     var abierta = lista.filter(function (r) { return r.estado === "grabando" || r.estado === "pausa"; }).sort(function (a, b) { return b.inicio - a.inicio; })[0];
     if (!abierta) { mostrarNovedades(); return; }
     puntosDe(abierta.id).then(function (pts) {
@@ -4888,6 +5496,7 @@
   var avisados = {};
   function distanciaAviso() { return ajustes.sitiosM || 150; }
   function revisarCercanos(p) {
+    revisarZonas(p);
     if (p.coords.accuracy > PRECISION_MAX) return;
     var pt = { lng: p.coords.longitude, lat: p.coords.latitude }, v = kmhDe(p), en = !!grab || (v !== null && v >= VEL_MOVIMIENTO);
     if (!marcasDesde || (panelAbierto !== "sitios" && distancia(marcasDesde, pt) > 300)) pintarMarcasSitio();
@@ -4962,6 +5571,7 @@
     $("#aj-pit-sit").onclick = function () { ajustes.pitidoSitios = ajustes.pitidoSitios !== true; cambia(this, ajustes.pitidoSitios); };
     $("#aj-dist-sit").onclick = function () { var o = [50, 100, 150, 300]; ajustes.sitiosM = o[(o.indexOf(distanciaAviso()) + 1) % o.length]; guardarAjustes(); $("#aj-sit-m").textContent = distanciaAviso() + " m"; };
     $("#aj-tipos").onclick = hojaTipos;
+    $("#aj-zonas").onclick = hojaZonas;
     $("#aj-oscuro").onclick = function () { if (osc.activo) { desenrollar(quitarOscuro); } else pedirOscuro(); };
   }
 
@@ -4983,7 +5593,7 @@
 
   // ---------- Pantalla siempre encendida ----------
   var bloqueo = null;
-  function quierePantalla() { return (!!osc && osc.activo) || !!nav || !!ajustes.pantalla; }   // navegando una ruta, siempre
+  function quierePantalla() { return (!!osc && osc.activo) || (typeof desc !== "undefined" && !!desc && desc.activo) || !!nav || !!ajustes.pantalla; }   // navegando una ruta, siempre
   function gestionarPantalla() {
     if (quierePantalla()) {
       if (bloqueo) return;
