@@ -758,7 +758,7 @@
 <script>
 (function () {
   "use strict";
-  var VERSION_APP = "0.4";
+  var VERSION_APP = "0.4.1";
   var $ = function (s) { return document.querySelector(s); };
   var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
 
@@ -4238,9 +4238,28 @@
         [76, "Sin conexión (modo avión)", "Dentro de la zona el mapa se ve a todo detalle, satélite y topo. Fuera, borroso y no vacío (esto último es una suposición a comprobar)."],
         [77, "Ruta: ofrecer su mapa", "Al guardar una ruta sale «¿Descargar el mapa de esta ruta?» con margen ajustable y tamaño; también en su ficha."],
         [78, "Borrar una zona", "En la zona, «Borrar del móvil» libera el espacio (Ajustes muestra el total)."],
-        [79, "Aviso del borde", "Sin conexión y con una zona completa, avisa al acercarte a menos de 200 m del borde y al salir."]] }
+        [79, "Aviso del borde", "Sin conexión y con una zona completa, avisa al acercarte a menos de 200 m del borde y al salir."]] },
+      { g: "0.4.1: detalle máximo solo junto a caminos", items: [
+        [80, "Buscar caminos al descargar una zona", "Al confirmar una zona dibujada, con cobertura, dice «Buscando los caminos…» y luego muestra cuántos tramos y km, y un tamaño bastante menor que antes."],
+        [81, "Quitar la casilla", "Al desmarcar «Máximo detalle solo junto a los caminos», el tamaño sube (todo al máximo detalle) y se puede descargar igual."],
+        [82, "Sin servicio o sin cobertura", "Sin conexión, avisa de que no pudo pedir los caminos y ofrece bajar todo como antes."],
+        [83, "Mirar el resultado", "Con modo avión: junto a un camino ves el máximo detalle; lejos, un poco más borroso (nivel 17). Si falta detalle en algún camino, decirme dónde."]] }
     ]
   };
+  // Orden por importancia (pensado para la salida en coche del viernes): primero mapas sin conexión, luego modo oscuro y sitios, luego lo de navegar
+  (function () {
+    var og = ["0.4.1: detalle máximo solo junto a caminos", "0.4: mapas sin conexión", "0.3.1: sitios, avisos y modo oscuro", "Correcciones del 14-12", "En casa, antes de salir",
+      "Navegar una ruta (5a)", "Fuera de ruta, en la ruta", "Fuera de ruta, yendo al inicio", "Acercamiento e ir a un punto (5b)", "Resumen de la salida", "Pendientes de antes", "Retoques de la interfaz (parte 7)", "Enviar a Claude (parte 8)"];
+    var pr = [80, 83, 82, 81, 76, 73, 75, 74, 79, 77, 78, 70, 69, 71, 62, 63, 67, 68, 64, 65, 66, 72], rank = {};
+    pr.forEach(function (n, i) { rank[n] = i; });
+    var G = LISTA_COMPROBAR.grupos;
+    G.forEach(function (g, i) { g.i = i; });
+    G.sort(function (x, y) { var a = og.indexOf(x.g), b = og.indexOf(y.g); return (a < 0 ? 99 + x.i : a) - (b < 0 ? 99 + y.i : b); });
+    G.forEach(function (g) {
+      g.items.forEach(function (it, i) { it.r = rank[it[0]] !== undefined ? rank[it[0]] : 1000 + i; });
+      g.items.sort(function (x, y) { return x.r - y.r; });
+    });
+  })();
   var comp = leer("comprobar", { listas: {} }), vistaMejoras = "mejoras";
   if (!comp.listas) comp.listas = {};
   (function () {
@@ -4710,7 +4729,7 @@
   $("#btn-mejoras").addEventListener("click", abrirMejoras);
   // ---------- Mapas sin conexión (0.4) ----------
   var ZMIN = 8, ZDETALLE = 15, COLCHON_M = 2000, MAX_TESELAS = 1500000, ANCHOS = [200, 300, 500, 1000, 2000, 3000, 5000];
-  var CAPAS_DESC = ["satelite", "topo"], SUPUESTO = { satelite: 25000, topo: 25000 };
+  var ZBASE = 17, ANCHO_CAMINO = 200, cacheFilas = new WeakMap(), CAPAS_DESC = ["satelite", "topo"], SUPUESTO = { satelite: 25000, topo: 25000 };
   var zonas = [], desc = { activo: false }, dib = null, dibVisible = false, medias = {}, zEstado = null, relojVista = null;
 
   function mxT(lng, z) { return (lng + 180) / 360 * Math.pow(2, z); }
@@ -4777,7 +4796,21 @@
     return b;
   }
   function puntosDeZona(z) { return z.tipo === "ruta" ? z.linea : z.pts; }
+  // Pasillo de máximo detalle junto a los caminos de una zona (OpenStreetMap): une las filas de todos los caminos
+  function filasCaminos(lineas, ancho, z) {
+    var tot = {};
+    lineas.forEach(function (l) {
+      var f = filasRuta(l, ancho, z);
+      Object.keys(f).forEach(function (y) { (tot[y] || (tot[y] = [])).push.apply(tot[y], f[y]); });
+    });
+    Object.keys(tot).forEach(function (y) { tot[y] = mezclarInt(tot[y]); });
+    return tot;
+  }
   function filasNivel(zona, z) {
+    if (zona.tipo !== "ruta" && zona.caminos && z > (zona.zbase || ZBASE)) {
+      var c = cacheFilas.get(zona); if (!c) { c = {}; cacheFilas.set(zona, c); }
+      return c[z] || (c[z] = filasCaminos(zona.caminos, zona.anchoC || ANCHO_CAMINO, z));
+    }
     if (zona.tipo === "ruta") return filasRuta(zona.linea, z >= ZDETALLE ? zona.ancho : zona.ancho + COLCHON_M, z);
     if (z >= ZDETALLE) return filasPoligono(zona.pts, z);
     // Colchón: niveles lejanos de una caja algo mayor, para que más allá del borde el mapa salga borroso y no vacío
@@ -4801,6 +4834,50 @@
     return a;
   }
   function claveL(zona, l, o) { return zona.capas[l[o]] + "/" + l[o + 1] + "/" + l[o + 2] + "/" + l[o + 3]; }
+
+  // ----- Caminos de OpenStreetMap (Overpass): solo se envía el rectángulo de la zona -----
+  var OVERPASS = "https://overpass-api.de/api/interpreter", TIPOS_CAMINO = "motorway|trunk|primary|secondary|tertiary|unclassified|residential|service|track|path|bridleway|living_street";
+  function dentroPoli(p, P) {
+    var d = false;
+    for (var a = 0, b = P.length - 1; a < P.length; b = a++) {
+      if ((P[a][1] > p[1]) !== (P[b][1] > p[1]) && p[0] < (P[b][0] - P[a][0]) * (p[1] - P[a][1]) / (P[b][1] - P[a][1]) + P[a][0]) d = !d;
+    }
+    return d;
+  }
+  // Se queda con los tramos dentro del polígono y quita puntos casi repetidos (menos datos que guardar)
+  function recortarCaminos(ways, pts) {
+    var out = [], tot = 0;
+    ways.forEach(function (w) {
+      var g = (w.geometry || []).map(function (q) { return [Math.round(q.lon * 1e5) / 1e5, Math.round(q.lat * 1e5) / 1e5]; }), run = [];
+      function cierra() { if (run.length > 1) { out.push(run); tot += run.length; } run = []; }
+      g.forEach(function (p) {
+        if (dentroPoli(p, pts)) {
+          var u = run[run.length - 1];
+          if (!u || Math.abs(p[0] - u[0]) > 0.00012 || Math.abs(p[1] - u[1]) > 0.00012) run.push(p);
+        } else cierra();
+      });
+      cierra();
+    });
+    return out;
+  }
+  function pedirCaminos(pts) {
+    var b = cajaDe(pts), ctl = new AbortController(), t = setTimeout(function () { ctl.abort(); }, 70000);
+    var q = '[out:json][timeout:60];way["highway"~"^(' + TIPOS_CAMINO + ')$"](' + b.s.toFixed(5) + "," + b.w.toFixed(5) + "," + b.n.toFixed(5) + "," + b.e.toFixed(5) + ");out geom;";
+    return fetch(OVERPASS, { method: "POST", body: "data=" + encodeURIComponent(q), headers: { "Content-Type": "application/x-www-form-urlencoded" }, signal: ctl.signal }).then(function (r) {
+      if (!r.ok) throw new Error("http " + r.status);
+      return r.json();
+    }).then(function (j) {
+      clearTimeout(t);
+      if (!j || !Array.isArray(j.elements)) throw new Error("datos");
+      var l = recortarCaminos(j.elements, pts);
+      if (!l.length) throw new Error("ninguno");
+      return l;
+    }, function (e) { clearTimeout(t); throw e; });
+  }
+  function kmLineas(l) {
+    var m = 0; l.forEach(function (r) { for (var i = 0; i + 1 < r.length; i++) m += distancia({ lng: r[i][0], lat: r[i][1] }, { lng: r[i + 1][0], lat: r[i + 1][1] }); });
+    return m / 1000;
+  }
 
   // ----- Almacén -----
   function guardarZona(z) { return op("zonas", "readwrite", function (tx) { tx.objectStore("zonas").put(z); }); }
@@ -4839,6 +4916,7 @@
     var c = centroide(zona), m = medias[capa];
     if (m && distancia({ lng: m.lng, lat: m.lat }, { lng: c[0], lat: c[1] }) < 20000) return Promise.resolve(m.b);
     var z = CAPAS[capa].maxzoom, f = filasNivel(zona, z), ys = Object.keys(f), pick = [];
+    while (!ys.length && z > ZMIN) { z--; f = filasNivel(zona, z); ys = Object.keys(f); }
     for (var i = 0; i < 5 && ys.length; i++) {
       var y = ys[Math.min(ys.length - 1, Math.floor((i + 0.5) * ys.length / 5))], s = f[y][0];
       pick.push([Math.floor((s[0] + s[1]) / 2), +y]);
@@ -5012,31 +5090,53 @@
 
   // ----- Confirmar y descargar -----
   function hojaConfirmarZona(base, nombreDef, volver, despuesDeHoja) {
-    var zona = { tipo: base.tipo, pts: base.pts, linea: base.linea, ancho: base.ancho, capas: CAPAS_DESC.slice() }, listo = null;
+    var zona = { tipo: base.tipo, pts: base.pts, linea: base.linea, ancho: base.ancho, capas: CAPAS_DESC.slice() }, listo = null, poli = base.tipo !== "ruta", sobre = poli, caminos = null, vez = 0;
     abrirHoja('<h2>Descargar mapa sin conexión</h2><label class="f" for="dz-n">Nombre</label><input id="dz-n" class="fs-campo" type="text" maxlength="40" value="' + esc(nombreDef) + '">' +
+      (poli ? '<label class="f" style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="dz-cam" checked style="margin-top:4px"><span>Máximo detalle solo junto a los caminos (' + ANCHO_CAMINO + ' m a cada lado); el resto, a nivel ' + ZBASE + '.</span></label>' : "") +
       '<p class="pista" id="dz-info">Calculando el tamaño…</p><div id="dz-av"></div>' +
-      '<p class="pista">Satélite y topográfico, al máximo detalle, más unos niveles lejanos de colchón. Mantén la app abierta y la pantalla encendida mientras baja; se puede pausar y seguir. Mapas © Instituto Geográfico Nacional (CC BY 4.0).</p>' +
+      '<p class="pista">' + (poli ? 'Los caminos se piden a OpenStreetMap enviando solo el rectángulo de la zona. ' : "") + 'Satélite y topográfico, más unos niveles lejanos de colchón. Mantén la app abierta y la pantalla encendida mientras baja; se puede pausar y seguir. Mapas © Instituto Geográfico Nacional (CC BY 4.0)' + (poli ? '; caminos © OpenStreetMap contributors' : "") + '.</p>' +
       '<div class="acciones"><button id="dz-no">Cancelar</button><button class="ok" id="dz-si" disabled>Descargar</button></div>', "Descargar zona", function () {
       $("#dz-no").onclick = volver || cerrarHoja;
-      Promise.all([estimar(zona), libreTxt()]).then(function (v) {
-        var e = v[0], libre = v[1];
-        if (!document.body.contains($("#dz-info"))) return;
-        var cap = zona.capas.map(function (c) { return nm(e.r[c]) + " " + (c === "satelite" ? "satélite" : "topo"); }).join(" + ");
-        $("#dz-info").innerHTML = 'Teselas: <b>' + cap + '</b>.<br>Tamaño: <b>≈ ' + pesoTxt(e.bytes) + '</b> ' + (e.medido ? "(media de teselas reales de esta zona)" : "(sin medir, por falta de conexión: supongo 25 KB por tesela)") +
-          (libre !== null ? '.<br>Espacio libre que calcula el navegador: ' + pesoTxt(libre) : "") + '.';
-        var av = "";
-        if (e.r.total > MAX_TESELAS) av = '<p class="err">Es demasiado grande (más de ' + nm(MAX_TESELAS) + ' teselas). Achica la zona.</p>';
-        else {
-          if (e.bytes > 500e6) av += '<p class="pista">⚠ Pesa más de 500 MB. Tú decides.</p>';
-          if (libre !== null && e.bytes > libre * 0.9) av += '<p class="err">Puede que no quepa en el móvil.</p>';
-        }
-        $("#dz-av").innerHTML = av;
-        $("#dz-si").disabled = e.r.total > MAX_TESELAS;
-        listo = e;
-      });
+      function calcular() {
+        var mi = ++vez; listo = null; $("#dz-si").disabled = true; $("#dz-av").innerHTML = "";
+        zona.caminos = sobre && caminos ? caminos : undefined; zona.zbase = ZBASE; zona.anchoC = ANCHO_CAMINO;
+        $("#dz-info").textContent = "Calculando el tamaño…";
+        Promise.all([estimar(zona), libreTxt()]).then(function (v) {
+          var e = v[0], libre = v[1];
+          if (mi !== vez || !document.body.contains($("#dz-info"))) return;
+          var cap = zona.capas.map(function (c) { return nm(e.r[c]) + " " + (c === "satelite" ? "satélite" : "topo"); }).join(" + ");
+          $("#dz-info").innerHTML = (zona.caminos ? 'Caminos: <b>' + zona.caminos.length + ' tramos, ' + nm(kmLineas(zona.caminos)) + ' km</b>.<br>' : "") + 'Teselas: <b>' + cap + '</b>.<br>Tamaño: <b>≈ ' + pesoTxt(e.bytes) + '</b> ' + (e.medido ? "(media de teselas reales de esta zona)" : "(sin medir, por falta de conexión: supongo 25 KB por tesela)") +
+            (libre !== null ? '.<br>Espacio libre que calcula el navegador: ' + pesoTxt(libre) : "") + '.';
+          var av = "";
+          if (e.r.total > MAX_TESELAS) av = '<p class="err">Es demasiado grande (más de ' + nm(MAX_TESELAS) + ' teselas). Achica la zona.</p>';
+          else {
+            if (e.bytes > 500e6) av += '<p class="pista">⚠ Pesa más de 500 MB. Tú decides.</p>';
+            if (libre !== null && e.bytes > libre * 0.9) av += '<p class="err">Puede que no quepa en el móvil.</p>';
+          }
+          $("#dz-av").innerHTML = (zona.caminos ? "" : (poli && sobre === false && base.tipo !== "ruta" ? '<p class="pista">Sin filtrar por caminos: todo al máximo detalle.</p>' : "")) + av;
+          $("#dz-si").disabled = e.r.total > MAX_TESELAS;
+          listo = e;
+        });
+      }
+      function buscar() {
+        var mi = ++vez; listo = null; $("#dz-si").disabled = true;
+        $("#dz-info").textContent = "Buscando los caminos de la zona en OpenStreetMap…";
+        pedirCaminos(zona.pts).then(function (l) {
+          if (mi !== vez || !document.body.contains($("#dz-info"))) return;
+          caminos = l; calcular();
+        }, function (e) {
+          if (mi !== vez || !document.body.contains($("#dz-info"))) return;
+          sobre = false; $("#dz-cam").checked = false; calcular();
+          $("#dz-av").insertAdjacentHTML("afterbegin", '<p class="err">No he podido pedir los caminos (' + (e && e.message === "ninguno" ? "no hay ninguno en la zona" : "¿sin conexión o servicio ocupado?") + '). Se descargaría todo al máximo detalle; puedes volver a marcar la casilla para reintentar.</p>');
+        });
+      }
+      if (poli) {
+        $("#dz-cam").onchange = function () { sobre = this.checked; if (sobre && !caminos) buscar(); else calcular(); };
+        buscar();
+      } else calcular();
       $("#dz-si").onclick = function () {
         if (!listo) return;
-        var now = Date.now(), z = { id: "z" + now, nombre: $("#dz-n").value.trim() || nombreDef, tipo: zona.tipo, pts: zona.pts, linea: zona.linea, ancho: zona.ancho, capas: zona.capas, creado: now, estado: "pendiente", total: listo.r.total, hechas: 0, bytes: 0 };
+        var now = Date.now(), z = { id: "z" + now, nombre: $("#dz-n").value.trim() || nombreDef, tipo: zona.tipo, pts: zona.pts, linea: zona.linea, ancho: zona.ancho, capas: zona.capas, caminos: zona.caminos, zbase: zona.caminos ? ZBASE : undefined, anchoC: zona.caminos ? ANCHO_CAMINO : undefined, creado: now, estado: "pendiente", total: listo.r.total, hechas: 0, bytes: 0 };
         zonas.push(z);
         guardarZona(z).then(function () {
           trasAtras = function () { if (dibVisible) { trasAtras = function () { iniciarDescarga(z); }; history.back(); } else iniciarDescarga(z); };
@@ -5135,7 +5235,7 @@
   function hojaZona(z) {
     var activa = desc.activo && desc.zona.id === z.id;
     abrirHoja('<div class="cab"><h2>' + esc(z.nombre) + '</h2><button class="cerrar" id="hzz-x" aria-label="Cerrar">×</button></div>' +
-      '<p class="pista">' + estadoZonaTxt(z) + ' · ' + pesoTxt(z.bytes || 0) + ' · ' + (z.tipo === "ruta" ? 'franja de ' + z.ancho + ' m a cada lado de una ruta' : 'zona dibujada, ' + areaKm2(z.pts).toLocaleString("es-ES", { maximumFractionDigits: 1 }) + ' km²') + ' · ' + fechaHora(z.creado) + '</p>' +
+      '<p class="pista">' + estadoZonaTxt(z) + ' · ' + pesoTxt(z.bytes || 0) + ' · ' + (z.tipo === "ruta" ? 'franja de ' + z.ancho + ' m a cada lado de una ruta' : (z.caminos ? 'zona dibujada con máximo detalle junto a caminos, ' : 'zona dibujada, ') + areaKm2(z.pts).toLocaleString("es-ES", { maximumFractionDigits: 1 }) + ' km²') + ' · ' + fechaHora(z.creado) + '</p>' +
       '<div class="acciones"><button id="hzz-ver">Ver en el mapa</button>' +
       (activa ? '<button id="hzz-pausa">Pausar</button>' : (z.estado !== "completa" ? '<button class="ok" id="hzz-seguir">' + (z.estado === "pendiente" ? "Empezar" : "Seguir") + '</button>' : '')) + '</div>' +
       '<div class="acciones"><button id="hzz-vol">Volver</button><button class="peligro" id="hzz-del">Borrar del móvil</button></div>', "Zona descargada", function () {
@@ -5252,11 +5352,11 @@
   pintarPanelDatos();
 
   // ---------- Novedades: una vez por versión, al abrirla por primera vez ----------
-  var NOVEDADES = ["<b>Mapas sin conexión (beta)</b>: en Ajustes → «Mapas sin conexión» dibujas una zona con puntos y bajas el satélite y el topográfico al máximo detalle.",
-    "Al guardar una ruta te ofrece bajar su mapa, con el margen que elijas.",
-    "Con barra de progreso, pausa y seguir donde se quedó. Se borra desde la misma pantalla.",
-    "Más allá de la zona el mapa sale borroso (si funciona como espero: es lo que hay que comprobar) y avisa al acercarte al borde.",
-    "Para probarlo: puntos 73 a 79 de «Comprobar»."];
+  var NOVEDADES = ["<b>Mapas sin conexión más ligeros</b>: al dibujar una zona, la app busca los caminos en OpenStreetMap y baja el máximo detalle solo a 200 m de cada camino; el resto, a nivel 17.",
+    "Se puede desmarcar esa casilla para bajar toda la zona al máximo detalle (pesa mucho más).",
+    "Si el servicio de caminos no responde, te lo dice y puedes bajar todo como antes.",
+    "Si ya tienes una zona de la 0.4 descargada, sigue funcionando igual.",
+    "Para probarlo: puntos 80 a 83 de «Comprobar»."];
   function mostrarNovedades() {
     if (leer("versionVista", "") === VERSION_APP || hojaAbierta) return;
     abrirHoja('<h2>Nuevo en la ' + VERSION_APP + '</h2><ul style="padding-left:20px;line-height:1.45">' + NOVEDADES.map(function (n) { return '<li>' + n + '</li>'; }).join("") + '</ul><div class="acciones"><button class="ok" id="nov-ok">Vale</button></div>', "Novedades", function () {
