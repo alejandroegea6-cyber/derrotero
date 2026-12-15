@@ -590,6 +590,7 @@
   #zona-pie { bottom: calc(var(--m-abajo) + 8px); } #zona-pie .ayuda { display: block; font-size: 13px; margin-bottom: 6px; }
   #zona-barra[hidden], #zona-pie[hidden], #desc-barra[hidden] { display: none; }
   body.dibujando #menu, body.dibujando #btn-mejoras, body.dibujando #botones, body.dibujando #datos, body.dibujando #pestana, body.dibujando #resumen, body.dibujando #chincheta, body.dibujando #bloque, body.dibujando #fuera, body.dibujando #aviso-sitio, body.dibujando #indicadores, body.dibujando .sitio-m, body.dibujando .maplibregl-ctrl-bottom-left { display: none !important; }
+  .vm { width: 44px; height: 44px; border-radius: 50%; background: #6B3FD6; color: #fff; font-size: 24px; line-height: 44px; text-align: center; border: 3px solid #fff; box-shadow: 0 1px 6px rgba(0,0,0,.6); touch-action: none; box-sizing: border-box; user-select: none; }
   .vz { width: 30px; height: 30px; border-radius: 50%; background: #fff; border: 5px solid #6B3FD6; box-shadow: 0 1px 6px rgba(0,0,0,.6); touch-action: none; box-sizing: border-box; }
   #desc-barra { position: fixed; z-index: 7; left: calc(var(--m-izq) + 10px); right: calc(var(--m-der) + 10px); bottom: calc(var(--m-abajo) + 76px); max-width: 460px; margin: 0 auto; background: #12303B; color: #fff; border-radius: 14px; padding: 8px 10px; box-shadow: 0 3px 14px rgba(0,0,0,.45); }
   #desc-barra .db-f { display: flex; align-items: center; gap: 8px; } #db-txt { flex: 1; font-weight: 600; font-size: 14px; }
@@ -758,7 +759,7 @@
 <script>
 (function () {
   "use strict";
-  var VERSION_APP = "0.4.1";
+  var VERSION_APP = "0.4.2";
   var $ = function (s) { return document.querySelector(s); };
   var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
 
@@ -4243,6 +4244,8 @@
         [80, "Buscar caminos al descargar una zona", "Al confirmar una zona dibujada, con cobertura, dice «Buscando los caminos…» y luego muestra cuántos tramos y km, y un tamaño bastante menor que antes."],
         [81, "Quitar la casilla", "Al desmarcar «Máximo detalle solo junto a los caminos», el tamaño sube (todo al máximo detalle) y se puede descargar igual."],
         [82, "Sin servicio o sin cobertura", "Sin conexión, avisa de que no pudo pedir los caminos y ofrece bajar todo como antes."],
+        [84, "Mover la zona entera", "Al dibujar una zona, arrastra el círculo morado ✥ del centro: se mueve todo el polígono y se recalculan teselas y tamaño."],
+        [85, "Descargar con caminos", "Con «Máximo detalle solo junto a los caminos» marcado, al pulsar «Descargar» sale «Preparando…» y a los pocos segundos empieza la barra."],
         [83, "Mirar el resultado", "Con modo avión: junto a un camino ves el máximo detalle; lejos, un poco más borroso (nivel 17). Si falta detalle en algún camino, decirme dónde."]] }
     ]
   };
@@ -4250,7 +4253,7 @@
   (function () {
     var og = ["0.4.1: detalle máximo solo junto a caminos", "0.4: mapas sin conexión", "0.3.1: sitios, avisos y modo oscuro", "Correcciones del 14-12", "En casa, antes de salir",
       "Navegar una ruta (5a)", "Fuera de ruta, en la ruta", "Fuera de ruta, yendo al inicio", "Acercamiento e ir a un punto (5b)", "Resumen de la salida", "Pendientes de antes", "Retoques de la interfaz (parte 7)", "Enviar a Claude (parte 8)"];
-    var pr = [80, 83, 82, 81, 76, 73, 75, 74, 79, 77, 78, 70, 69, 71, 62, 63, 67, 68, 64, 65, 66, 72], rank = {};
+    var pr = [85, 80, 83, 82, 81, 84, 76, 73, 75, 74, 79, 77, 78, 70, 69, 71, 62, 63, 67, 68, 64, 65, 66, 72], rank = {};
     pr.forEach(function (n, i) { rank[n] = i; });
     var G = LISTA_COMPROBAR.grupos;
     G.forEach(function (g, i) { g.i = i; });
@@ -5016,6 +5019,21 @@
       el.addEventListener("contextmenu", function (e) { e.preventDefault(); });
       dib.marcas.push(m);
     });
+    // Asa central: arrastrarla mueve la zona entera
+    if (dib.centro) dib.centro.remove();
+    var cx = 0, cy = 0; dib.pts.forEach(function (p) { cx += p[0]; cy += p[1]; });
+    var ec = document.createElement("div"); ec.className = "vm"; ec.textContent = "✥"; ec.setAttribute("aria-label", "Mover la zona entera");
+    var mc = new maplibregl.Marker({ element: ec, draggable: true }).setLngLat([cx / dib.pts.length, cy / dib.pts.length]).addTo(mapa), ult = null;
+    mc.on("dragstart", function () { ult = mc.getLngLat(); });
+    mc.on("drag", function () {
+      var ll = mc.getLngLat(), dx = ll.lng - ult.lng, dy = ll.lat - ult.lat; ult = ll;
+      dib.pts = dib.pts.map(function (p) { return [p[0] + dx, p[1] + dy]; });
+      dib.marcas.forEach(function (mk, k) { mk.setLngLat(dib.pts[k]); });
+      datosDib();
+    });
+    mc.on("dragend", cifrasDib);
+    ec.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+    dib.centro = mc;
   }
   function quitarVertice(i) {
     if (!dib) return;
@@ -5061,7 +5079,7 @@
   }
   function quitarDibujo() {
     if (!dib) return;
-    dib.marcas.forEach(function (m) { m.remove(); });
+    dib.marcas.forEach(function (m) { m.remove(); }); if (dib.centro) dib.centro.remove();
     if (mapa.getSource("zona-dib")) mapa.getSource("zona-dib").setData({ type: "FeatureCollection", features: [] });
     dib = null; dibVisible = false; pantalla = "Mapa";
     document.body.classList.remove("dibujando"); $("#zona-barra").hidden = true; $("#zona-pie").hidden = true;
@@ -5069,7 +5087,7 @@
   mapaListo.then(function () {
     mapa.on("click", function (e) {
       if (!dib || !dibVisible || hojaAbierta) return;
-      var tg = e.originalEvent && e.originalEvent.target; if (tg && tg.closest && tg.closest(".vz")) return;
+      var tg = e.originalEvent && e.originalEvent.target; if (tg && tg.closest && (tg.closest(".vz") || tg.closest(".vm"))) return;
       var p = e.point, best = null, n = dib.pts.length;
       for (var i = 0; i < n; i++) {
         var A = mapa.project(dib.pts[i]), B = mapa.project(dib.pts[(i + 1) % n]), dx = B.x - A.x, dy = B.y - A.y, l2 = dx * dx + dy * dy;
@@ -5101,7 +5119,7 @@
         var mi = ++vez; listo = null; $("#dz-si").disabled = true; $("#dz-av").innerHTML = "";
         zona.caminos = sobre && caminos ? caminos : undefined; zona.zbase = ZBASE; zona.anchoC = ANCHO_CAMINO;
         $("#dz-info").textContent = "Calculando el tamaño…";
-        Promise.all([estimar(zona), libreTxt()]).then(function (v) {
+        setTimeout(function () { if (mi !== vez) return; Promise.all([estimar(zona), libreTxt()]).then(function (v) {
           var e = v[0], libre = v[1];
           if (mi !== vez || !document.body.contains($("#dz-info"))) return;
           var cap = zona.capas.map(function (c) { return nm(e.r[c]) + " " + (c === "satelite" ? "satélite" : "topo"); }).join(" + ");
@@ -5116,7 +5134,7 @@
           $("#dz-av").innerHTML = (zona.caminos ? "" : (poli && sobre === false && base.tipo !== "ruta" ? '<p class="pista">Sin filtrar por caminos: todo al máximo detalle.</p>' : "")) + av;
           $("#dz-si").disabled = e.r.total > MAX_TESELAS;
           listo = e;
-        });
+        }); }, 40);
       }
       function buscar() {
         var mi = ++vez; listo = null; $("#dz-si").disabled = true;
@@ -5136,7 +5154,9 @@
       } else calcular();
       $("#dz-si").onclick = function () {
         if (!listo) return;
+        $("#dz-si").disabled = true; $("#dz-si").textContent = "Preparando…";
         var now = Date.now(), z = { id: "z" + now, nombre: $("#dz-n").value.trim() || nombreDef, tipo: zona.tipo, pts: zona.pts, linea: zona.linea, ancho: zona.ancho, capas: zona.capas, caminos: zona.caminos, zbase: zona.caminos ? ZBASE : undefined, anchoC: zona.caminos ? ANCHO_CAMINO : undefined, creado: now, estado: "pendiente", total: listo.r.total, hechas: 0, bytes: 0 };
+        if (cacheFilas.get(zona)) cacheFilas.set(z, cacheFilas.get(zona));
         zonas.push(z);
         guardarZona(z).then(function () {
           trasAtras = function () { if (dibVisible) { trasAtras = function () { iniciarDescarga(z); }; history.back(); } else iniciarDescarga(z); };
@@ -5178,8 +5198,16 @@
       return new Promise(function (ok) { setTimeout(ok, 25); });
     }).then(trabajador);
   }
+  var preparando = false;
   function iniciarDescarga(zona) {
-    if (desc.activo) { toast("Ya hay una descarga en marcha"); return; }
+    if (desc.activo || preparando) { toast("Ya hay una descarga en marcha"); return; }
+    if (zona.caminos && !cacheFilas.get(zona)) {
+      // Con caminos, calcular la lista de teselas puede tardar unos segundos: avisa y deja pintar antes
+      preparando = true; toast("Preparando la descarga… unos segundos");
+      setTimeout(function () { preparando = false; iniciarDescarga2(zona); }, 80);
+    } else iniciarDescarga2(zona);
+  }
+  function iniciarDescarga2(zona) {
     var lista = listaTeselas(zona), n = lista.length / 4;
     if (n > MAX_TESELAS) { toast("Zona demasiado grande"); return; }
     desc = { activo: true, zona: zona, parar: false, motivo: "", n: n, hechas: 0, bytes: zona.bytes || 0, fallidas: 0, errSeg: 0, cola: [], pend: [], sig: 0, pintado: 0, guardado: Date.now(), lote: Promise.resolve(), lista: lista };
@@ -5352,11 +5380,9 @@
   pintarPanelDatos();
 
   // ---------- Novedades: una vez por versión, al abrirla por primera vez ----------
-  var NOVEDADES = ["<b>Mapas sin conexión más ligeros</b>: al dibujar una zona, la app busca los caminos en OpenStreetMap y baja el máximo detalle solo a 200 m de cada camino; el resto, a nivel 17.",
-    "Se puede desmarcar esa casilla para bajar toda la zona al máximo detalle (pesa mucho más).",
-    "Si el servicio de caminos no responde, te lo dice y puedes bajar todo como antes.",
-    "Si ya tienes una zona de la 0.4 descargada, sigue funcionando igual.",
-    "Para probarlo: puntos 80 a 83 de «Comprobar»."];
+  var NOVEDADES = ["<b>Mover la zona entera</b>: al dibujar una zona sale un círculo morado con ✥ en el centro; arrástralo y se mueve todo el polígono.",
+    "Al pulsar «Descargar» con la opción de caminos, ya no parece que no pasa nada: sale «Preparando…» mientras se calcula (y se aprovecha el cálculo que ya estaba hecho).",
+    "Para probarlo: puntos 84 y 85 de «Comprobar»."];
   function mostrarNovedades() {
     if (leer("versionVista", "") === VERSION_APP || hojaAbierta) return;
     abrirHoja('<h2>Nuevo en la ' + VERSION_APP + '</h2><ul style="padding-left:20px;line-height:1.45">' + NOVEDADES.map(function (n) { return '<li>' + n + '</li>'; }).join("") + '</ul><div class="acciones"><button class="ok" id="nov-ok">Vale</button></div>', "Novedades", function () {
