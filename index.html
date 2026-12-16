@@ -222,6 +222,12 @@
   .seg.seg-col button { border-bottom: 1px solid var(--linea); }
   .seg.seg-col button:last-child { border-bottom: none; }
   /* Parte 6: barra «Fuera de ruta» (tapa el resumen pequeño mientras está) */
+  #giro { position: fixed; z-index: 5; left: 10px; right: 66px; top: calc(var(--sup) + 10px); box-sizing: border-box; display: flex; align-items: center; gap: 12px;
+    background: var(--barra); color: var(--texto); border-radius: 16px; box-shadow: 0 2px 12px rgba(0,0,0,.35); padding: 10px 16px; font-family: var(--letra); border-left: 6px solid #2E7D32; }
+  #giro[hidden] { display: none; }
+  #giro .gi-f { font-size: 40px; line-height: 1; font-weight: 700; min-width: 44px; text-align: center; }
+  #giro .gi-t { font-size: 20px; font-weight: 700; line-height: 1.2; }
+  body.horiz #giro { left: calc(var(--m-izq) + 210px); right: calc(var(--m-der) + 262px); }
   #fuera { position: fixed; z-index: 5; left: 10px; right: 10px; bottom: calc(var(--m-abajo) + 6px); box-sizing: border-box;
     background: var(--barra); color: var(--texto); border-radius: 16px; box-shadow: 0 -2px 12px rgba(0,0,0,.35); padding: 10px 10px 10px 14px;
     font-family: var(--letra); border-left: 6px solid #D98A1E; }
@@ -679,6 +685,7 @@
 </div>
 
 <div id="nav-elegir" hidden role="status"><span>Toca en la ruta el punto al que quieres ir</span><button id="nav-elegir-x">Cancelar</button></div>
+<div id="giro" hidden role="status"><span class="gi-f" id="gi-f" aria-hidden="true"></span><span class="gi-t" id="gi-t"></span></div>
 <div id="fuera" hidden role="alert">
   <div class="fu-cab"><span class="fu-t" id="fu-t">Fuera de ruta</span><span class="fu-d"><svg class="fu-flecha" id="fu-flecha" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 L20 20 L12 15.5 L4 20 Z" fill="currentColor"/></svg><span id="fu-m">—</span></span></div>
   <p class="fu-s" id="fu-s">La flecha apunta a la ruta.</p>
@@ -759,7 +766,7 @@
 <script>
 (function () {
   "use strict";
-  var VERSION_APP = "0.4.2";
+  var VERSION_APP = "0.5";
   var $ = function (s) { return document.querySelector(s); };
   var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
 
@@ -923,11 +930,233 @@
     });
   })();
 
+  // ---------- Fase 7: red de caminos (OpenStreetMap) para calcular sin conexión ----------
+  // La red guardada: { v: 1, caja: [w,s,e,n], n: [lng,lat,lng,lat,…], e: [[a, b, largo_m, banderas, [lng,lat,lng,lat,…]], …] }
+  // banderas: 1 = solo de a hacia b, 2 = solo de b hacia a, clase = (banderas >> 2) & 7
+  var CLASES_V = { motorway: 100, trunk: 90, primary: 80, secondary: 70, tertiary: 60, unclassified: 50, residential: 30, living_street: 15, service: 20, track: 25 };   // km/h: ESTIMACIONES, no son datos de OpenStreetMap
+  var CLASE_N = { motorway: 0, trunk: 0, primary: 0, secondary: 0, tertiary: 0, unclassified: 0, residential: 0, living_street: 0, service: 1, track: 2 };
+  var V_CLASE = [60, 20, 25];   // velocidad media estimada por clase (carretera, servicio, pista) para el coste «más rápido»
+  function dmR(lng1, lat1, lng2, lat2) {
+    var kx = Math.cos((lat1 + lat2) * Math.PI / 360) * 111320, dx = (lng2 - lng1) * kx, dy = (lat2 - lat1) * 110574;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+  function vehiculoVale(t) {
+    var mv = t.motor_vehicle, mc = t.motorcar, ac = t.access, si = { yes: 1, designated: 1, permissive: 1, agricultural: 1, forestry: 1, destination: 1, customers: 1, delivery: 1 };
+    if (mc === "no" || mc === "private" || mv === "no" || mv === "private") return false;
+    if ((ac === "no" || ac === "private") && !(si[mv] || si[mc])) return false;
+    return true;
+  }
+  // elementos = «ways» de Overpass (con tags, nodes y geometry)
+  function construirRed(elementos, caja) {
+    var vias = [], uso = {};
+    elementos.forEach(function (w) {
+      var t = w.tags || {}, h = t.highway;
+      if (!w.nodes || !w.geometry || w.nodes.length < 2 || w.nodes.length !== w.geometry.length) return;
+      if (!(h in CLASE_N) || !vehiculoVale(t)) return;
+      vias.push(w);
+      w.nodes.forEach(function (id, i) { uso[id] = (uso[id] || 0) + ((i === 0 || i === w.nodes.length - 1) ? 2 : 1); });
+    });
+    var idx = {}, n = [], e = [];
+    function nodo(id, g) { if (idx[id] === undefined) { idx[id] = n.length / 2; n.push(Math.round(g.lon * 1e5) / 1e5, Math.round(g.lat * 1e5) / 1e5); } return idx[id]; }
+    vias.forEach(function (w) {
+      var t = w.tags, h = t.highway, ow = t.oneway, fl = 0;
+      if (ow === "yes" || ow === "1" || ow === "true" || t.junction === "roundabout" || (h === "motorway" && ow !== "no")) fl = 1; else if (ow === "-1" || ow === "reverse") fl = 2;
+      fl |= CLASE_N[h] << 2;
+      var ini = 0, poly = [];
+      for (var i = 0; i < w.nodes.length; i++) {
+        var g = w.geometry[i];
+        if (!g) { ini = i + 1; poly = []; continue; }
+        poly.push(Math.round(g.lon * 1e5) / 1e5, Math.round(g.lat * 1e5) / 1e5);
+        if (i > ini && (uso[w.nodes[i]] >= 2 || i === w.nodes.length - 1)) {
+          var a = nodo(w.nodes[ini], w.geometry[ini]), b = nodo(w.nodes[i], g), len = 0;
+          for (var k = 2; k < poly.length; k += 2) len += dmR(poly[k - 2], poly[k - 1], poly[k], poly[k + 1]);
+          if (a !== b || len > 20) e.push([a, b, Math.round(len * 10) / 10, fl, poly]);
+          ini = i; poly = [poly[poly.length - 2], poly[poly.length - 1]];
+        }
+      }
+    });
+    return { v: 1, caja: caja, n: n, e: e };
+  }
+  // Prepara la red para consultar: vecinos de cada nodo y rejilla de segmentos
+  var CELDA = 0.002;
+  function prepararRed(red) {
+    var N = red.n.length / 2, ady = new Array(N), i;
+    for (i = 0; i < N; i++) ady[i] = [];
+    red.e.forEach(function (ed, k) { ady[ed[0]].push(k); if (ed[1] !== ed[0]) ady[ed[1]].push(k); });
+    var rej = {};
+    red.e.forEach(function (ed, k) {
+      var p = ed[4];
+      for (var s = 0; s + 3 < p.length; s += 2) {
+        var x0 = Math.floor(Math.min(p[s], p[s + 2]) / CELDA), x1 = Math.floor(Math.max(p[s], p[s + 2]) / CELDA), y0 = Math.floor(Math.min(p[s + 1], p[s + 3]) / CELDA), y1 = Math.floor(Math.max(p[s + 1], p[s + 3]) / CELDA);
+        for (var x = x0; x <= x1; x++) for (var y = y0; y <= y1; y++) { var c = x + "," + y, l = rej[c] || (rej[c] = []); if (l[l.length - 1] !== k) l.push(k); }
+      }
+    });
+    return { red: red, ady: ady, rej: rej };
+  }
+  function dentroCaja(G, lng, lat) { var c = G.red.caja; return lng >= c[0] && lng <= c[2] && lat >= c[1] && lat <= c[3]; }
+  // Punto de la red más cercano (hasta maxM metros): { e, s (m desde el nodo a), lng, lat, d }
+  function engancharRed(G, lng, lat, maxM) {
+    var r = maxM / 70000, x0 = Math.floor((lng - r) / CELDA), x1 = Math.floor((lng + r) / CELDA), y0 = Math.floor((lat - r) / CELDA), y1 = Math.floor((lat + r) / CELDA), vistos = {}, mejor = null;
+    var kx = Math.cos(lat * Math.PI / 180) * 111320, ky = 110574;
+    for (var x = x0; x <= x1; x++) for (var y = y0; y <= y1; y++) {
+      var l = G.rej[x + "," + y]; if (!l) continue;
+      for (var q = 0; q < l.length; q++) {
+        var k = l[q]; if (vistos[k]) continue; vistos[k] = 1;
+        var p = G.red.e[k][4], acum = 0;
+        for (var s = 0; s + 3 < p.length; s += 2) {
+          var ax = (p[s] - lng) * kx, ay = (p[s + 1] - lat) * ky, bx = (p[s + 2] - lng) * kx, by = (p[s + 3] - lat) * ky, dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+          var t = l2 > 0 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0, px = ax + t * dx, py = ay + t * dy, d = Math.sqrt(px * px + py * py), sl = Math.sqrt(l2);
+          if (d <= maxM && (!mejor || d < mejor.d)) mejor = { e: k, s: acum + t * sl, lng: lng + px / kx, lat: lat + py / ky, d: d, seg: s, t: t };
+          acum += sl;
+        }
+      }
+    }
+    return mejor;
+  }
+  function costeArista(ed, modo, sinPistas, pen, k) {
+    var cl = (ed[3] >> 2) & 7;
+    if (sinPistas && cl === 2) return Infinity;
+    var c = modo === "rapido" ? ed[2] / (V_CLASE[cl] / 3.6) : ed[2];
+    if (pen && pen[k]) c *= pen[k];
+    return c;
+  }
+  // Trozo de la arista entre las distancias s0 y s1 (m desde el nodo a), como lista plana lng,lat
+  function trozoArista(ed, s0, s1) {
+    var p = ed[4], out = [], acum = 0, inv = s0 > s1, a = Math.min(s0, s1), b = Math.max(s0, s1);
+    function interp(s, t) { return [p[s] + (p[s + 2] - p[s]) * t, p[s + 1] + (p[s + 3] - p[s + 1]) * t]; }
+    for (var s = 0; s + 3 < p.length; s += 2) {
+      var sl = dmR(p[s], p[s + 1], p[s + 2], p[s + 3]), f0 = acum, f1 = acum + sl;
+      if (f1 >= a && f0 <= b && sl > 0) {
+        var ta = Math.max(0, (a - f0) / sl), tb = Math.min(1, (b - f0) / sl);
+        var A = interp(s, ta), B = interp(s, tb);
+        if (!out.length) out.push(A[0], A[1]);
+        out.push(B[0], B[1]);
+      }
+      acum = f1;
+    }
+    if (inv) { var r = []; for (var i = out.length - 2; i >= 0; i -= 2) r.push(out[i], out[i + 1]); out = r; }
+    return out;
+  }
+  // Camino más corto o rápido entre dos puntos; null si no hay. opciones: { modo: "corto"|"rapido", sinPistas, pen, maxM }
+  function rutaRed(G, A, B, op) {
+    op = op || {};
+    var red = G.red, modo = op.modo || "corto", maxM = op.maxM || 500;
+    var sa = engancharRed(G, A.lng, A.lat, maxM), sb = engancharRed(G, B.lng, B.lat, maxM);
+    if (!sa) return { fallo: "El inicio está lejos de los caminos conocidos" };
+    if (!sb) return { fallo: "El destino está lejos de los caminos conocidos" };
+    var N = red.n.length / 2, g = new Float64Array(N).fill(Infinity), prevE = new Int32Array(N).fill(-1), prevD = new Int8Array(N), hecho = new Uint8Array(N);
+    var heap = [];
+    function push(c, n) { heap.push([c, n]); var i = heap.length - 1; while (i > 0) { var p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; var t = heap[p]; heap[p] = heap[i]; heap[i] = t; i = p; } }
+    function pop() { var top = heap[0], u = heap.pop(); if (heap.length) { heap[0] = u; var i = 0; for (;;) { var l = 2 * i + 1, r = l + 1, m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; var t = heap[m]; heap[m] = heap[i]; heap[i] = t; i = m; } } return top; }
+    function permite(ed, dirAB) { return dirAB ? !(ed[3] & 2) : !(ed[3] & 1); }
+    var ea = red.e[sa.e], eb = red.e[sb.e], pen = op.pen;
+    var cA = costeArista(ea, modo, op.sinPistas, pen, sa.e), cB = costeArista(eb, modo, op.sinPistas, pen, sb.e);
+    if (cA === Infinity || cB === Infinity) return { fallo: "Solo hay pistas cerca y has pedido evitarlas" };
+    // Misma arista: directo si el sentido lo permite
+    var directo = null;
+    if (sa.e === sb.e) {
+      var ab = sb.s >= sa.s;
+      if (permite(ea, ab)) directo = { c: Math.abs(sb.s - sa.s) / ea[2] * cA };
+    }
+    // Salidas desde el punto de inicio
+    function salir(nodo, s, haciaB) {   // desde el punto s de la arista sa hacia el nodo (a o b)
+      if (!permite(ea, haciaB)) return;
+      var c = (haciaB ? ea[2] - sa.s : sa.s) / ea[2] * cA;
+      if (c < g[nodo]) { g[nodo] = c; prevE[nodo] = -2; prevD[nodo] = haciaB ? 1 : 0; push(c, nodo); }
+    }
+    salir(ea[0], sa.s, false); salir(ea[1], sa.s, true);
+    var mejorFin = directo ? directo.c : Infinity, finNodo = -1, finDir = 0;
+    while (heap.length) {
+      var it = pop(), u = it[1]; if (hecho[u]) continue; hecho[u] = 1;
+      if (g[u] >= mejorFin) break;
+      // ¿llego al destino desde u? u es a o b de la arista sb
+      if (u === eb[0] && permite(eb, true)) { var c1 = g[u] + sb.s / eb[2] * cB; if (c1 < mejorFin) { mejorFin = c1; finNodo = u; finDir = 1; directo = null; } }
+      if (u === eb[1] && permite(eb, false)) { var c2 = g[u] + (eb[2] - sb.s) / eb[2] * cB; if (c2 < mejorFin) { mejorFin = c2; finNodo = u; finDir = 0; directo = null; } }
+      var l = G.ady[u];
+      for (var q = 0; q < l.length; q++) {
+        var k = l[q], ed = red.e[k], esA = ed[0] === u, v = esA ? ed[1] : ed[0];
+        if (ed[0] === ed[1]) { v = u; }
+        var dirAB = esA; if (!permite(ed, dirAB)) { if (ed[0] !== ed[1]) continue; }
+        var c = costeArista(ed, modo, op.sinPistas, pen, k); if (c === Infinity) continue;
+        var ng = g[u] + c;
+        if (ng < g[v]) { g[v] = ng; prevE[v] = k; prevD[v] = dirAB ? 1 : 0; push(ng, v); }
+      }
+    }
+    if (mejorFin === Infinity) return { fallo: "No hay camino entre esos puntos con los caminos descargados" };
+    var coords = [];
+    function añade(flat) { for (var i = 0; i < flat.length; i += 2) { var u = coords[coords.length - 1]; if (!u || u[0] !== flat[i] || u[1] !== flat[i + 1]) coords.push([flat[i], flat[i + 1]]); } }
+    var usadas = [sa.e, sb.e];
+    if (directo && finNodo < 0) añade(trozoArista(ea, sa.s, sb.s));
+    else {
+      var n = finNodo, pila = [];
+      while (prevE[n] >= 0) {
+        var ee = red.e[prevE[n]], dirAB = prevD[n] === 1; usadas.push(prevE[n]);
+        pila.push(trozoArista(ee, dirAB ? 0 : ee[2], dirAB ? ee[2] : 0));
+        n = dirAB ? ee[0] : ee[1];
+      }
+      añade(trozoArista(ea, sa.s, prevD[n] === 1 ? ea[2] : 0));
+      for (var i = pila.length - 1; i >= 0; i--) añade(pila[i]);
+      añade(finDir ? trozoArista(eb, 0, sb.s) : trozoArista(eb, eb[2], sb.s));
+    }
+    var total = 0; for (var j = 1; j < coords.length; j++) total += dmR(coords[j - 1][0], coords[j - 1][1], coords[j][0], coords[j][1]);
+    return { coords: coords, dist: total, coste: mejorFin, usadas: usadas, snapA: sa, snapB: sb };
+  }
+  // ----- Indicaciones de giro (7b): cruces de la red por los que pasa una línea -----
+  function rumboR(lng1, lat1, lng2, lat2) {
+    var kx = Math.cos((lat1 + lat2) * Math.PI / 360), a = Math.atan2((lng2 - lng1) * kx, lat2 - lat1) * 180 / Math.PI;
+    return (a + 360) % 360;
+  }
+  function puntoA(l, ac, m) {
+    if (m <= 0) return l[0]; if (m >= ac[ac.length - 1]) return l[l.length - 1];
+    var lo = 0, hi = ac.length - 1; while (hi - lo > 1) { var mid = (lo + hi) >> 1; if (ac[mid] <= m) lo = mid; else hi = mid; }
+    var t = (m - ac[lo]) / ((ac[hi] - ac[lo]) || 1); return [l[lo][0] + (l[hi][0] - l[lo][0]) * t, l[lo][1] + (l[hi][1] - l[lo][1]) * t];
+  }
+  function textoGiro(ang) {
+    var a = Math.abs(ang), lado = ang > 0 ? "derecha" : "izquierda";
+    if (a < 25) return null;
+    if (a < 55) return "gira ligeramente a la " + lado;
+    if (a < 125) return "gira a la " + lado;
+    return "gira muy cerrado a la " + lado;
+  }
+  function maniobrasRed(G, l, ac) {
+    var red = G.red, N = red.n.length / 2, total = ac[ac.length - 1], res = [];
+    if (l.length < 2 || total < 60) return res;
+    // Rejilla de tramos de la línea
+    var rej = {}, C = 0.001;
+    for (var s = 0; s + 1 < l.length; s++) {
+      var x0 = Math.floor(Math.min(l[s][0], l[s + 1][0]) / C), x1 = Math.floor(Math.max(l[s][0], l[s + 1][0]) / C), y0 = Math.floor(Math.min(l[s][1], l[s + 1][1]) / C), y1 = Math.floor(Math.max(l[s][1], l[s + 1][1]) / C);
+      for (var x = x0; x <= x1; x++) for (var y = y0; y <= y1; y++) (rej[x + "," + y] || (rej[x + "," + y] = [])).push(s);
+    }
+    for (var n = 0; n < N; n++) {
+      var grado = 0; G.ady[n].forEach(function (k) { grado += (red.e[k][0] === red.e[k][1]) ? 2 : 1; });
+      if (grado < 3) continue;
+      var lng = red.n[2 * n], lat = red.n[2 * n + 1], cx = Math.floor(lng / C), cy = Math.floor(lat / C), mejor = null, vistos = {};
+      for (var x = cx - 1; x <= cx + 1; x++) for (var y = cy - 1; y <= cy + 1; y++) {
+        var ls = rej[x + "," + y]; if (!ls) continue;
+        for (var q = 0; q < ls.length; q++) {
+          var sg = ls[q]; if (vistos[sg]) continue; vistos[sg] = 1;
+          var kx = Math.cos(lat * Math.PI / 180) * 111320, ky = 110574, ax = (l[sg][0] - lng) * kx, ay = (l[sg][1] - lat) * ky, bx = (l[sg + 1][0] - lng) * kx, by = (l[sg + 1][1] - lat) * ky, dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+          var t = l2 > 0 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0, px = ax + t * dx, py = ay + t * dy, d = Math.sqrt(px * px + py * py);
+          if (d <= 12 && (!mejor || d < mejor.d)) mejor = { d: d, m: ac[sg] + t * Math.sqrt(l2) };
+        }
+      }
+      if (!mejor || mejor.m < 20 || mejor.m > total - 20) continue;
+      var p0 = puntoA(l, ac, mejor.m - 25), p1 = puntoA(l, ac, mejor.m), p2 = puntoA(l, ac, mejor.m + 25);
+      var ang = rumboR(p1[0], p1[1], p2[0], p2[1]) - rumboR(p0[0], p0[1], p1[0], p1[1]); ang = ((ang + 540) % 360) - 180;
+      var tx = textoGiro(ang); if (!tx) continue;
+      res.push({ m: mejor.m, ang: Math.round(ang), texto: tx, lng: lng, lat: lat });
+    }
+    res.sort(function (a, b) { return a.m - b.m; });
+    var fin = [];   // cruces casi juntos: se queda el de giro mayor
+    res.forEach(function (g) { var u = fin[fin.length - 1]; if (u && g.m - u.m < 25) { if (Math.abs(g.ang) > Math.abs(u.ang)) fin[fin.length - 1] = g; } else fin.push(g); });
+    return fin;
+  }
+
   // ---------- Base de datos del móvil (salidas; en la 0.2 se llamaban «recorridos») ----------
   var bd = null;
   function abrirBD() {
     return new Promise(function (ok, mal) {
-      var r = indexedDB.open("derrotero", 4);
+      var r = indexedDB.open("derrotero", 5);
       r.onupgradeneeded = function () {
         var d = r.result, hay = d.objectStoreNames;
         if (!hay.contains("recorridos")) d.createObjectStore("recorridos", { keyPath: "id" });
@@ -936,6 +1165,7 @@
         if (!hay.contains("sitios")) d.createObjectStore("sitios", { keyPath: "id" });   // 0.3.1
         if (!hay.contains("teselas")) d.createObjectStore("teselas");   // 0.4: mapas sin conexión (clave capa/z/x/y)
         if (!hay.contains("zonas")) d.createObjectStore("zonas", { keyPath: "id" });   // 0.4
+        if (!hay.contains("redes")) d.createObjectStore("redes");   // 0.5: red de caminos de cada zona (clave = id de la zona)
       };
       r.onsuccess = function () { bd = r.result; bd.onversionchange = function () { bd.close(); }; resolverBD(bd); ok(bd); };
       r.onerror = function () { resolverBD(null); mal(r.error); };
@@ -2022,6 +2252,7 @@
       '<div class="grupo">Avisos sonoros</div>' +
       '<button class="ajuste" id="aj-son-gps" role="switch" aria-checked="' + !!ajustes.sonidoGps + '"><span>GPS: al perder y recuperar la señal</span>' + interruptor(ajustes.sonidoGps) + '</button>' +
       '<button class="ajuste" id="aj-son-bat" role="switch" aria-checked="' + !!ajustes.sonidoBat + '"><span>Batería: al 40, 30, 20 y 10 %</span>' + interruptor(ajustes.sonidoBat) + '</button>' +
+      '<button class="ajuste" id="aj-son-giro" role="switch" aria-checked="' + !!ajustes.sonidoGiro + '"><span>Giros: al acercarte a un cruce</span>' + interruptor(ajustes.sonidoGiro) + '</button>' +
       filaAj("Probar los pitidos", "Escuchar", 'id="aj-son-probar"') +
       '<span class="nota-aj">Solo suenan con la app en pantalla. Pitidos sin voz.</span>' +
       '<div class="grupo">Datos y copias</div>' +
@@ -2061,6 +2292,7 @@
       };
       $("#aj-son-gps").onclick = function () { cambiarSonido("sonidoGps", this); };
       $("#aj-son-bat").onclick = function () { cambiarSonido("sonidoBat", this); };
+      $("#aj-son-giro").onclick = function () { cambiarSonido("sonidoGiro", this); };
       $("#aj-son-probar").onclick = function () {
         SONIDOS.gpsPerdido(); toast("GPS perdido");
         setTimeout(function () { SONIDOS.gpsVuelve(); toast("GPS recuperado"); }, 1300);
@@ -2101,7 +2333,7 @@
   function guardarHist() { edHist.push(copiaEd()); if (edHist.length > 200) edHist.shift(); }
   function cambioEd() { guardar("borradorRuta", ed); dibujarEditor(); }
 
-  function pedirCamino(a, b, alternativas, pref, extra) {
+  function pedirCaminoORS(a, b, alternativas, pref, extra) {
     var clave = ajustes.orsClave;
     if (!clave) return Promise.resolve({ fallo: "Sin clave de openrouteservice (Ajustes)" });
     if (navigator.onLine === false) return Promise.resolve({ fallo: "Sin conexión" });
@@ -2123,6 +2355,43 @@
         return { fallo: "No se pudo calcular el camino (" + r.status + ")" };
       });
     }).catch(function () { clearTimeout(reloj); return { fallo: "Sin respuesta del servicio de caminos" }; });
+  }
+  // Sin conexión (o si el servicio falla): se calcula con la red de caminos guardada de una zona que contenga los dos puntos
+  var avisoLocal = 0;
+  function pedirCaminoLocal(a, b, alt, pref, extra) {
+    var c = zonas.filter(function (z) { var k = z.cajaRed; return z.red && k && a.lng >= k[0] && a.lng <= k[2] && a.lat >= k[1] && a.lat <= k[3] && b.lng >= k[0] && b.lng <= k[2] && b.lat >= k[1] && b.lat <= k[3]; });
+    if (!c.length) return Promise.resolve(null);
+    return cargarRed(c[0]).then(function (G) {
+      if (!G) return null;
+      var o = { modo: pref === "fastest" ? "rapido" : "corto", sinPistas: !!(extra && extra.options && extra.options.avoid_features && extra.options.avoid_features.indexOf("tracks") >= 0), maxM: 500 };
+      var r = rutaRed(G, a, b, o);
+      if (!r.coords) return { fallo: r.fallo };
+      var todas = [r.coords], usos = [r.usadas];
+      if (alt) {
+        var pen = {}, prev = r;
+        for (var n = 0; n < 3 && todas.length < 3; n++) {
+          prev.usadas.forEach(function (k) { pen[k] = (pen[k] || 1) * 3; });
+          var r2 = rutaRed(G, a, b, { modo: o.modo, sinPistas: o.sinPistas, maxM: 500, pen: pen });
+          if (!r2.coords) break;
+          var s2 = new Set(r2.usadas), parecida = usos.some(function (u) { var c = 0; u.forEach(function (k) { if (s2.has(k)) c++; }); return c / Math.max(u.length, s2.size) > 0.85; });
+          if (r2.dist < r.dist * 1.8 && !parecida) { todas.push(r2.coords); usos.push(r2.usadas); }
+          prev = r2;
+        }
+      }
+      if (Date.now() - avisoLocal > 20000) { avisoLocal = Date.now(); toast("Calculado con los caminos guardados (OpenStreetMap)"); }
+      return { coords: r.coords, todas: todas, local: true };
+    });
+  }
+  function pedirCamino(a, b, alternativas, pref, extra) {
+    var sinNube = !ajustes.orsClave || navigator.onLine === false;
+    return pedirCaminoORS(a, b, alternativas, pref, extra).then(function (r) {
+      if (r.coords) return r;
+      return pedirCaminoLocal(a, b, alternativas, pref, extra).then(function (l) {
+        if (!l) return r;
+        if (l.coords) return l;
+        return sinNube ? l : r;
+      });
+    });
   }
   function calcularTramo(i) {
     var t = ed.tramos[i], a = ed.puntos[i], b = ed.puntos[i + 1];
@@ -2695,7 +2964,59 @@
   }
 
   // Dibujo: lo pendiente en violeta (color de las rutas), lo hecho en gris; el camino al inicio en azul a rayas
+  // ----- Indicaciones de giro (0.5): solo donde hay red de caminos guardada de una zona -----
+  function girosDeLinea(l, a) {
+    var zs = zonas.filter(function (z) { return z.red; });
+    if (!zs.length) return Promise.resolve([]);
+    var bb = cajaDe(l);
+    return Promise.all(zs.map(cargarRed)).then(function (Gs) {
+      var res = [];
+      Gs.forEach(function (G) {
+        if (!G) return; var c = G.red.caja;
+        if (bb.e < c[0] || bb.w > c[2] || bb.n < c[1] || bb.s > c[3]) return;
+        res = res.concat(maniobrasRed(G, l, a));
+      });
+      res.sort(function (x, y) { return x.m - y.m; });
+      var fin = []; res.forEach(function (g) { var u = fin[fin.length - 1]; if (u && g.m - u.m < 25) { if (Math.abs(g.ang) > Math.abs(u.ang)) fin[fin.length - 1] = g; } else fin.push(g); });
+      return fin;
+    });
+  }
+  function segGiros(seg) {
+    if (seg.giros === undefined) { seg.giros = null; girosDeLinea(seg.l, seg.a).then(function (g) { seg.giros = g; actualizarGiro(); }, function () { seg.giros = []; }); }
+    return seg.giros;
+  }
+  var ultPt = null;
+  // «prog» (buscarEn) se queda hasta ~50 m por detrás en recta; para los giros se afina con el punto más cercano de la línea
+  function progFino(seg) {
+    if (!ultPt) return seg.prog;
+    var l = seg.l, a = seg.a, cl = Math.cos(ultPt.lat * Math.PI / 180), M = 111320, mejor = null;
+    for (var i = 0; i < l.length - 1; i++) {
+      if (a[i + 1] < seg.prog - 5) continue;
+      if (a[i] > seg.prog + 150) break;
+      var ax = (l[i][0] - ultPt.lng) * M * cl, ay = (l[i][1] - ultPt.lat) * M, dx = (l[i + 1][0] - l[i][0]) * M * cl, dy = (l[i + 1][1] - l[i][1]) * M;
+      var L2 = dx * dx + dy * dy, t = L2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)) : 0, px = ax + t * dx, py = ay + t * dy, d = Math.sqrt(px * px + py * py);
+      if (d <= 30 && (!mejor || d < mejor.d)) mejor = { d: d, m: a[i] + t * (a[i + 1] - a[i]) };
+    }
+    return mejor ? Math.max(seg.prog, mejor.m) : seg.prog;
+  }
+  function actualizarGiro() {
+    var el = $("#giro"); if (!el) return;
+    function ocultar() { if (!el.hidden) el.hidden = true; }
+    if (!nav || nav.fuera || nav.fase === "llegado") return ocultar();
+    var seg = nav.fase === "acerc" ? nav.acerc : nav; if (!seg) return ocultar();
+    var gs = segGiros(seg); if (!gs || !gs.length) return ocultar();
+    var g = null, i;
+    var pm = progFino(seg);
+    for (i = 0; i < gs.length; i++) if (gs[i].m - pm > -8) { g = gs[i]; break; }
+    if (!g) return ocultar();
+    var d = g.m - pm; if (d > 600) return ocultar();
+    var dt = d < 25 ? "Ahora" : "En " + (d < 200 ? Math.round(d / 10) * 10 : Math.round(d / 50) * 50) + " m";
+    $("#gi-t").textContent = dt + ", " + g.texto; $("#gi-f").textContent = g.ang > 0 ? "↱" : "↰";
+    el.hidden = false;
+    if (d <= 120 && !g.avisado) { g.avisado = true; if (ajustes.sonidoGiro) SONIDOS.giro(); if (navigator.vibrate) navigator.vibrate(150); }
+  }
   function dibujarNav(forzar) {
+    actualizarGiro();
     mapaListo.then(function () {
       if (!nav) {
         mapa.getSource("nav").setData(vacio); mapa.getSource("acerc").setData(vacio);
@@ -2798,6 +3119,7 @@
     if (!nav) return;
     var c = pos.coords; if (c.accuracy > PRECISION_MAX) return;
     var pt = { lng: c.longitude, lat: c.latitude }, ahora = Date.now();
+    ultPt = pt;
     if (nav.decidir) { nav.decidir = false; decidirInicio(pt); return; }
     if (nav.fase === "llegado") return;
     if (nav.fase === "acerc") {
@@ -3716,6 +4038,7 @@
   // Solo suenan con la app delante y después de haberla tocado una vez (norma de Chrome).
   if (ajustes.sonidoGps === undefined) ajustes.sonidoGps = true;
   if (ajustes.sonidoBat === undefined) ajustes.sonidoBat = true;
+  if (ajustes.sonidoGiro === undefined) ajustes.sonidoGiro = true;
   var audio = null;
   function prepararAudio() {
     try {
@@ -3738,6 +4061,7 @@
     gpsVuelve: function () { tono(587, 0, 0.16); tono(880, 0.2, 0.28); },      // las mismas, subiendo
     bateria: function (n) { for (var i = 0; i < n; i++) tono(523, i * 0.22, 0.12, 0.3); },  // más grave y suave
     llegada: function () { tono(523, 0, 0.14); tono(659, 0.17, 0.14); tono(784, 0.34, 0.34); },  // tres notas que suben
+    giro: function () { tono(660, 0, 0.1); tono(880, 0.14, 0.18); },   // dos notas cortas que suben: giro cerca
     fuera: function () { tono(740, 0, 0.12); tono(740, 0.18, 0.12); tono(494, 0.36, 0.38); }      // dos iguales y una grave: fuera de ruta
   };
 
@@ -4240,6 +4564,15 @@
         [77, "Ruta: ofrecer su mapa", "Al guardar una ruta sale «¿Descargar el mapa de esta ruta?» con margen ajustable y tamaño; también en su ficha."],
         [78, "Borrar una zona", "En la zona, «Borrar del móvil» libera el espacio (Ajustes muestra el total)."],
         [79, "Aviso del borde", "Sin conexión y con una zona completa, avisa al acercarte a menos de 200 m del borde y al salir."]] },
+      { g: "0.5: caminos sin conexión", items: [
+        [86, "Guardar los caminos con la zona", "Al descargar una zona (con cobertura) sale «Caminos guardados para calcular rutas sin conexión». En la ficha de la zona: «✓ Caminos guardados…» con el número de tramos."],
+        [87, "Zona ya descargada (Sabaiza)", "En su ficha, «Añadir caminos (solo con conexión)». No vuelve a bajar los mapas, solo los caminos."],
+        [88, "Calcular una ruta sin conexión", "Modo avión, dentro de la zona: crear una ruta con «seguir carretera/camino» entre dos puntos. Sale «Calculado con los caminos guardados». Anotar si el camino elegido es razonable."],
+        [89, "Ir hasta aquí y volver sin cobertura", "Sin conexión: ir a un punto, y «volver a la cobertura» o «volver por lo más rápido» siguen funcionando dentro de la zona."],
+        [90, "Indicaciones de giro", "Navegando una ruta dentro de la zona sale arriba «En 200 m, gira a la derecha», con pitido a unos 120 m. Anotar giros que falten, sobren o sean al revés."],
+        [91, "Si me salgo de la ruta", "Fuera de ruta, «Volver a la ruta» calcula el camino sin conexión (si estoy dentro de la zona)."],
+        [92, "Avisos de giro en Ajustes", "Ajustes → Avisos sonoros → «Giros». Al apagarlo sigue saliendo el cartel pero sin pitido."],
+        [93, "Pistas cerradas o privadas", "Anotar si propone caminos cerrados, con barrera o privados (⚠ en Navarra circular fuera de pistas está restringido; decides tú)."]] },
       { g: "0.4.1: detalle máximo solo junto a caminos", items: [
         [80, "Buscar caminos al descargar una zona", "Al confirmar una zona dibujada, con cobertura, dice «Buscando los caminos…» y luego muestra cuántos tramos y km, y un tamaño bastante menor que antes."],
         [81, "Quitar la casilla", "Al desmarcar «Máximo detalle solo junto a los caminos», el tamaño sube (todo al máximo detalle) y se puede descargar igual."],
@@ -4251,9 +4584,9 @@
   };
   // Orden por importancia (pensado para la salida en coche del viernes): primero mapas sin conexión, luego modo oscuro y sitios, luego lo de navegar
   (function () {
-    var og = ["0.4.1: detalle máximo solo junto a caminos", "0.4: mapas sin conexión", "0.3.1: sitios, avisos y modo oscuro", "Correcciones del 14-12", "En casa, antes de salir",
+    var og = ["0.5: caminos sin conexión", "0.4.1: detalle máximo solo junto a caminos", "0.4: mapas sin conexión", "0.3.1: sitios, avisos y modo oscuro", "Correcciones del 14-12", "En casa, antes de salir",
       "Navegar una ruta (5a)", "Fuera de ruta, en la ruta", "Fuera de ruta, yendo al inicio", "Acercamiento e ir a un punto (5b)", "Resumen de la salida", "Pendientes de antes", "Retoques de la interfaz (parte 7)", "Enviar a Claude (parte 8)"];
-    var pr = [85, 80, 83, 82, 81, 84, 76, 73, 75, 74, 79, 77, 78, 70, 69, 71, 62, 63, 67, 68, 64, 65, 66, 72], rank = {};
+    var pr = [88, 86, 90, 87, 89, 91, 92, 93, 85, 80, 83, 82, 81, 84, 76, 73, 75, 74, 79, 77, 78, 70, 69, 71, 62, 63, 67, 68, 64, 65, 66, 72], rank = {};
     pr.forEach(function (n, i) { rank[n] = i; });
     var G = LISTA_COMPROBAR.grupos;
     G.forEach(function (g, i) { g.i = i; });
@@ -4863,8 +5196,8 @@
     });
     return out;
   }
-  function pedirCaminos(pts) {
-    var b = cajaDe(pts), ctl = new AbortController(), t = setTimeout(function () { ctl.abort(); }, 70000);
+  function pedirOSM(b) {
+    var ctl = new AbortController(), t = setTimeout(function () { ctl.abort(); }, 70000);
     var q = '[out:json][timeout:60];way["highway"~"^(' + TIPOS_CAMINO + ')$"](' + b.s.toFixed(5) + "," + b.w.toFixed(5) + "," + b.n.toFixed(5) + "," + b.e.toFixed(5) + ");out geom;";
     return fetch(OVERPASS, { method: "POST", body: "data=" + encodeURIComponent(q), headers: { "Content-Type": "application/x-www-form-urlencoded" }, signal: ctl.signal }).then(function (r) {
       if (!r.ok) throw new Error("http " + r.status);
@@ -4872,10 +5205,41 @@
     }).then(function (j) {
       clearTimeout(t);
       if (!j || !Array.isArray(j.elements)) throw new Error("datos");
-      var l = recortarCaminos(j.elements, pts);
-      if (!l.length) throw new Error("ninguno");
-      return l;
+      return j.elements;
     }, function (e) { clearTimeout(t); throw e; });
+  }
+  function pedirCaminos(pts) {
+    return pedirOSM(cajaDe(pts)).then(function (el) {
+      var l = recortarCaminos(el, pts);
+      if (!l.length) throw new Error("ninguno");
+      l.elementos = el;   // se reutilizan para guardar la red de caminos de la zona (0.5)
+      return l;
+    });
+  }
+  // ----- Red de caminos para calcular sin conexión (0.5) -----
+  var redesMem = {};
+  function cajaZonaRed(z) {
+    var b = cajaDe(puntosDeZona(z)), m = (z.tipo === "ruta" ? (z.ancho || 0) : 0) + 50, c = Math.cos((b.s + b.n) * Math.PI / 360);
+    return { w: b.w - m / (111320 * c), e: b.e + m / (111320 * c), s: b.s - m / 110574, n: b.n + m / 110574 };
+  }
+  function guardarRed(id, red) { return op("redes", "readwrite", function (tx) { tx.objectStore("redes").put(red, id); }); }
+  function leerRed(id) { return op("redes", "readonly", function (tx) { return tx.objectStore("redes").get(id); }); }
+  function cargarRed(z) {
+    if (!z.red) return Promise.resolve(null);
+    if (!redesMem[z.id]) redesMem[z.id] = leerRed(z.id).then(function (r) { return r && r.e ? prepararRed(r) : null; }).catch(function () { return null; });
+    return redesMem[z.id];
+  }
+  // Construye y guarda la red de la zona. «elementos»: los caminos de OpenStreetMap ya pedidos; si no, los pide.
+  function anadirRed(z, elementos, caja) {
+    var b = caja || cajaZonaRed(z);
+    return (elementos ? Promise.resolve(elementos) : pedirOSM(b)).then(function (el) {
+      var red = construirRed(el, [b.w, b.s, b.e, b.n]);
+      if (!red.e.length) throw new Error("ninguno");
+      return guardarRed(z.id, red).then(function () {
+        delete redesMem[z.id]; z.red = true; z.cajaRed = red.caja; z.aristas = red.e.length;
+        return guardarZona(z);
+      });
+    });
   }
   function kmLineas(l) {
     var m = 0; l.forEach(function (r) { for (var i = 0; i + 1 < r.length; i++) m += distancia({ lng: r[i][0], lat: r[i][1] }, { lng: r[i + 1][0], lat: r[i + 1][1] }); });
@@ -5158,9 +5522,11 @@
         var now = Date.now(), z = { id: "z" + now, nombre: $("#dz-n").value.trim() || nombreDef, tipo: zona.tipo, pts: zona.pts, linea: zona.linea, ancho: zona.ancho, capas: zona.capas, caminos: zona.caminos, zbase: zona.caminos ? ZBASE : undefined, anchoC: zona.caminos ? ANCHO_CAMINO : undefined, creado: now, estado: "pendiente", total: listo.r.total, hechas: 0, bytes: 0 };
         if (cacheFilas.get(zona)) cacheFilas.set(z, cacheFilas.get(zona));
         zonas.push(z);
+        var elOSM = caminos && caminos.elementos, cajaOSM = poli && elOSM ? cajaDe(zona.pts) : null;
         guardarZona(z).then(function () {
           trasAtras = function () { if (dibVisible) { trasAtras = function () { iniciarDescarga(z); }; history.back(); } else iniciarDescarga(z); };
           cerrarHoja();
+          anadirRed(z, cajaOSM ? elOSM : null, cajaOSM).then(function () { toast("Caminos guardados para calcular rutas sin conexión"); }, function () { toast("No he podido guardar los caminos para calcular sin conexión; añádelos desde la zona"); });
         }).catch(function () { zonas = zonas.filter(function (x) { return x !== z; }); toast("No se ha podido guardar la zona"); });
       };
     });
@@ -5264,11 +5630,17 @@
     var activa = desc.activo && desc.zona.id === z.id;
     abrirHoja('<div class="cab"><h2>' + esc(z.nombre) + '</h2><button class="cerrar" id="hzz-x" aria-label="Cerrar">×</button></div>' +
       '<p class="pista">' + estadoZonaTxt(z) + ' · ' + pesoTxt(z.bytes || 0) + ' · ' + (z.tipo === "ruta" ? 'franja de ' + z.ancho + ' m a cada lado de una ruta' : (z.caminos ? 'zona dibujada con máximo detalle junto a caminos, ' : 'zona dibujada, ') + areaKm2(z.pts).toLocaleString("es-ES", { maximumFractionDigits: 1 }) + ' km²') + ' · ' + fechaHora(z.creado) + '</p>' +
+      '<p class="pista">' + (z.red ? '✓ Caminos guardados para calcular rutas sin conexión (' + nm(z.aristas || 0) + ' tramos de OpenStreetMap).' : 'Sin caminos para calcular rutas sin conexión.') + '</p>' +
+      (z.red ? '' : '<div class="acciones"><button id="hzz-red">Añadir caminos (solo con conexión)</button></div>') +
       '<div class="acciones"><button id="hzz-ver">Ver en el mapa</button>' +
       (activa ? '<button id="hzz-pausa">Pausar</button>' : (z.estado !== "completa" ? '<button class="ok" id="hzz-seguir">' + (z.estado === "pendiente" ? "Empezar" : "Seguir") + '</button>' : '')) + '</div>' +
       '<div class="acciones"><button id="hzz-vol">Volver</button><button class="peligro" id="hzz-del">Borrar del móvil</button></div>', "Zona descargada", function () {
       $("#hzz-x").onclick = cerrarHoja; $("#hzz-vol").onclick = hojaZonas;
       $("#hzz-ver").onclick = function () { verZona(z); };
+      if ($("#hzz-red")) $("#hzz-red").onclick = function () {
+        this.disabled = true; this.textContent = "Buscando los caminos…";
+        anadirRed(z).then(function () { toast("Caminos guardados"); hojaZona(z); }, function (e) { toast(e && e.message === "ninguno" ? "No hay caminos en la zona" : "No se ha podido (¿sin conexión o servicio ocupado?)"); hojaZona(z); });
+      };
       if ($("#hzz-pausa")) $("#hzz-pausa").onclick = function () { desc.parar = true; desc.motivo = ""; cerrarHoja(); };
       if ($("#hzz-seguir")) $("#hzz-seguir").onclick = function () { trasAtras = function () { iniciarDescarga(z); }; cerrarHoja(); };
       $("#hzz-del").onclick = function () {
@@ -5292,7 +5664,8 @@
         tx.oncomplete = function () { ok(); }; tx.onerror = tx.onabort = function () { mal(tx.error); };
       }).then(function () { return lote(desde + 500); });
     }
-    return lote(0).then(function () { return op("zonas", "readwrite", function (tx) { tx.objectStore("zonas").delete(z.id); }); }).then(function () { zonas = zonas.filter(function (o) { return o.id !== z.id; }); });
+    delete redesMem[z.id];
+    return lote(0).then(function () { return op(["zonas", "redes"], "readwrite", function (tx) { tx.objectStore("zonas").delete(z.id); tx.objectStore("redes").delete(z.id); }); }).then(function () { zonas = zonas.filter(function (o) { return o.id !== z.id; }); });
   }
   function quitarVistaZona() {
     clearTimeout(relojVista);
@@ -5380,7 +5753,10 @@
   pintarPanelDatos();
 
   // ---------- Novedades: una vez por versión, al abrirla por primera vez ----------
-  var NOVEDADES = ["<b>Mover la zona entera</b>: al dibujar una zona sale un círculo morado con ✥ en el centro; arrástralo y se mueve todo el polígono.",
+  var NOVEDADES = ["<b>Caminos sin conexión</b>: al descargar una zona se guardan también sus caminos (OpenStreetMap). Sin cobertura, la app calcula rutas, «ir hasta aquí», «volver» y «volver a la ruta» dentro de esa zona.",
+    "<b>Indicaciones de giro</b>: arriba sale «En 200 m, gira a la derecha» con un pitido corto (se quita en Ajustes). Para tu zona ya descargada: ábrela y pulsa «Añadir caminos».",
+    "Para probarlo: puntos 86 a 93 de «Comprobar».",
+    "Antes (0.4.2): <b>Mover la zona entera</b>: al dibujar una zona sale un círculo morado con ✥ en el centro; arrástralo y se mueve todo el polígono.",
     "Al pulsar «Descargar» con la opción de caminos, ya no parece que no pasa nada: sale «Preparando…» mientras se calcula (y se aprovecha el cálculo que ya estaba hecho).",
     "Para probarlo: puntos 84 y 85 de «Comprobar»."];
   function mostrarNovedades() {
