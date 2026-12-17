@@ -766,7 +766,7 @@
 <script>
 (function () {
   "use strict";
-  var VERSION_APP = "0.5.1";
+  var VERSION_APP = "0.6";
   var $ = function (s) { return document.querySelector(s); };
   var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
 
@@ -1150,6 +1150,37 @@
     var fin = [];   // cruces casi juntos: se queda el de giro mayor
     res.forEach(function (g) { var u = fin[fin.length - 1]; if (u && g.m - u.m < 25) { if (Math.abs(g.ang) > Math.abs(u.ang)) fin[fin.length - 1] = g; } else fin.push(g); });
     return fin;
+  }
+
+  // ----- Red del IGN (0.6): enlaces de carretera (IGR-RT, TN-RO RoadLink) por OGC API-Features -----
+  // Atributos conocidos del servicio: surfacecategory (paved/unpaved), formofway_href, fictitious. No trae sentidos únicos ni nombres.
+  var FORMA_NO = { walkway: 1, pedestrianStreet: 1, bicycleRoad: 1, pedestrianZone: 1 };
+  function construirRedIGN(feats, caja) {
+    var idx = {}, n = [], e = [], formas = {};
+    function nodo(lng, lat) {
+      var k = lng.toFixed(5) + "," + lat.toFixed(5);
+      if (idx[k] === undefined) { idx[k] = n.length / 2; n.push(Math.round(lng * 1e5) / 1e5, Math.round(lat * 1e5) / 1e5); }
+      return idx[k];
+    }
+    (feats || []).forEach(function (f) {
+      var g = f && f.geometry, p = f && f.properties || {};
+      if (!g) return;
+      var lineas = g.type === "LineString" ? [g.coordinates] : g.type === "MultiLineString" ? g.coordinates : [];
+      var forma = String(p.formofway_href || p.formofway || "").split("/").pop() || "?";
+      formas[forma] = (formas[forma] || 0) + 1;
+      if (FORMA_NO[forma]) return;
+      var cl = (String(p.surfacecategory || "").toLowerCase() === "unpaved" || forma === "tractorRoad") ? 2 : (forma === "serviceRoad" ? 1 : 0);
+      lineas.forEach(function (c) {
+        if (!c || c.length < 2) return;
+        var poly = [], len = 0, i;
+        for (i = 0; i < c.length; i++) poly.push(Math.round(c[i][0] * 1e5) / 1e5, Math.round(c[i][1] * 1e5) / 1e5);
+        for (i = 2; i < poly.length; i += 2) len += dmR(poly[i - 2], poly[i - 1], poly[i], poly[i + 1]);
+        var a = nodo(poly[0], poly[1]), b = nodo(poly[poly.length - 2], poly[poly.length - 1]);
+        if (a === b && len < 20) return;
+        e.push([a, b, Math.round(len * 10) / 10, cl << 2, poly]);
+      });
+    });
+    return { v: 1, fuente: "ign", caja: caja, n: n, e: e, formas: formas };
   }
 
   // ---------- Base de datos del móvil (salidas; en la 0.2 se llamaban «recorridos») ----------
@@ -2359,27 +2390,36 @@
   // Sin conexión (o si el servicio falla): se calcula con la red de caminos guardada de una zona que contenga los dos puntos
   var avisoLocal = 0;
   function pedirCaminoLocal(a, b, alt, pref, extra) {
-    var c = zonas.filter(function (z) { var k = z.cajaRed; return z.red && k && a.lng >= k[0] && a.lng <= k[2] && a.lat >= k[1] && a.lat <= k[3] && b.lng >= k[0] && b.lng <= k[2] && b.lat >= k[1] && b.lat <= k[3]; });
-    if (!c.length) return Promise.resolve(null);
-    return cargarRed(c[0]).then(function (G) {
-      if (!G) return null;
-      var o = { modo: pref === "fastest" ? "rapido" : "corto", sinPistas: !!(extra && extra.options && extra.options.avoid_features && extra.options.avoid_features.indexOf("tracks") >= 0), maxM: 500 };
-      var r = rutaRed(G, a, b, o);
-      if (!r.coords) return { fallo: r.fallo };
-      var todas = [r.coords], usos = [r.usadas];
-      if (alt) {
-        var pen = {}, prev = r;
-        for (var n = 0; n < 3 && todas.length < 3; n++) {
-          prev.usadas.forEach(function (k) { pen[k] = (pen[k] || 1) * 3; });
-          var r2 = rutaRed(G, a, b, { modo: o.modo, sinPistas: o.sinPistas, maxM: 500, pen: pen });
-          if (!r2.coords) break;
-          var s2 = new Set(r2.usadas), parecida = usos.some(function (u) { var c = 0; u.forEach(function (k) { if (s2.has(k)) c++; }); return c / Math.max(u.length, s2.size) > 0.85; });
-          if (r2.dist < r.dist * 1.8 && !parecida) { todas.push(r2.coords); usos.push(r2.usadas); }
-          prev = r2;
+    function dentro(k, p) { return k && p.lng >= k[0] && p.lng <= k[2] && p.lat >= k[1] && p.lat <= k[3]; }
+    var o = { modo: pref === "fastest" ? "rapido" : "corto", sinPistas: !!(extra && extra.options && extra.options.avoid_features && extra.options.avoid_features.indexOf("tracks") >= 0), maxM: 500 };
+    function con(ign) {   // intenta con la red de OpenStreetMap (ign=false) o la del IGN (ign=true)
+      var c = zonas.filter(function (z) { return (ign ? z.redIgn : z.red) && dentro(ign ? z.cajaIgn : z.cajaRed, a) && dentro(ign ? z.cajaIgn : z.cajaRed, b); });
+      if (!c.length) return Promise.resolve(null);
+      return cargarRed(c[0], ign).then(function (G) {
+        if (!G) return null;
+        var r = rutaRed(G, a, b, o);
+        if (!r.coords) return { fallo: r.fallo };
+        var todas = [r.coords], usos = [r.usadas];
+        if (alt) {
+          var pen = {}, prev = r;
+          for (var n = 0; n < 3 && todas.length < 3; n++) {
+            prev.usadas.forEach(function (k) { pen[k] = (pen[k] || 1) * 3; });
+            var r2 = rutaRed(G, a, b, { modo: o.modo, sinPistas: o.sinPistas, maxM: 500, pen: pen });
+            if (!r2.coords) break;
+            var s2 = new Set(r2.usadas), parecida = usos.some(function (u) { var q = 0; u.forEach(function (k) { if (s2.has(k)) q++; }); return q / Math.max(u.length, s2.size) > 0.85; });
+            if (r2.dist < r.dist * 1.8 && !parecida) { todas.push(r2.coords); usos.push(r2.usadas); }
+            prev = r2;
+          }
         }
-      }
-      if (Date.now() - avisoLocal > 20000) { avisoLocal = Date.now(); toast("Calculado con los caminos guardados (OpenStreetMap)"); }
-      return { coords: r.coords, todas: todas, local: true };
+        return { coords: r.coords, todas: todas, local: true, fuente: ign ? "IGN" : "OpenStreetMap" };
+      });
+    }
+    return con(false).then(function (r1) {
+      if (r1 && r1.coords) return r1;
+      return con(true).then(function (r2) { return r2 && r2.coords ? r2 : (r1 || r2); });
+    }).then(function (r) {
+      if (r && r.coords && Date.now() - avisoLocal > 20000) { avisoLocal = Date.now(); toast("Calculado con los caminos guardados (" + r.fuente + ")"); }
+      return r;
     });
   }
   function pedirCamino(a, b, alternativas, pref, extra) {
@@ -2966,10 +3006,10 @@
   // Dibujo: lo pendiente en violeta (color de las rutas), lo hecho en gris; el camino al inicio en azul a rayas
   // ----- Indicaciones de giro (0.5): solo donde hay red de caminos guardada de una zona -----
   function girosDeLinea(l, a) {
-    var zs = zonas.filter(function (z) { return z.red; });
+    var zs = zonas.filter(function (z) { return z.red || z.redIgn; });
     if (!zs.length) return Promise.resolve([]);
     var bb = cajaDe(l);
-    return Promise.all(zs.map(cargarRed)).then(function (Gs) {
+    return Promise.all(zs.map(function (z) { return cargarRed(z, !z.red); })).then(function (Gs) {
       var res = [];
       Gs.forEach(function (G) {
         if (!G) return; var c = G.red.caja;
@@ -3876,8 +3916,8 @@
         if (!v) { $("#ck-r").textContent = "Primero pega la clave."; return; }
         $("#ck-r").textContent = "Probando…";
         ajustes.orsClave = v;
-        // Prueba: un tramo corto en Pamplona
-        pedirCamino({ lng: -1.6440, lat: 42.8169 }, { lng: -1.6380, lat: 42.8125 }).then(function (r) {
+        // Prueba: un tramo corto en una plaza conocida de Madrid; solo con el servicio en línea (no con los caminos guardados)
+        pedirCaminoORS({ lng: -3.7038, lat: 40.4168 }, { lng: -3.7074, lat: 40.4155 }).then(function (r) {
           ajustes.orsClave = viejo;
           $("#ck-r").textContent = r.coords ? "Funciona: ha calculado un camino de prueba." : "No funciona: " + r.fallo + ".";
         });
@@ -4564,6 +4604,11 @@
         [77, "Ruta: ofrecer su mapa", "Al guardar una ruta sale «¿Descargar el mapa de esta ruta?» con margen ajustable y tamaño; también en su ficha."],
         [78, "Borrar una zona", "En la zona, «Borrar del móvil» libera el espacio (Ajustes muestra el total)."],
         [79, "Aviso del borde", "Sin conexión y con una zona completa, avisa al acercarte a menos de 200 m del borde y al salir."]] },
+      { g: "0.6: caminos del IGN", items: [
+        [94, "Guardar también los caminos del IGN", "Al descargar una zona sale «Caminos guardados: OpenStreetMap ✓ · IGN ✓». Si el IGN sale ✗, en la ficha de la zona pulsa «Añadir IGN» y anota el motivo que aparece en rojo (sirve para saber si el servicio deja leerlo desde la app)."],
+        [95, "Zona ya descargada: añadir IGN", "En la ficha de Sabaiza: «Añadir IGN». Debe salir «✓ IGN: N tramos guardados». Anota el número de tramos y si tarda mucho."],
+        [96, "Calcular con el IGN", "Modo avión, dentro de la zona: sale «Calculado con los caminos guardados (IGN)» si OpenStreetMap no encuentra camino, o (OpenStreetMap) si lo encuentra él."],
+        [97, "Comparar caminos", "Anotar si el IGN propone caminos que no existen, cerrados o con barrera, o si le faltan pistas que sí hay (el IGN no trae sentidos únicos, así que no los respeta)."]] },
       { g: "0.5: caminos sin conexión", items: [
         [86, "Guardar los caminos con la zona", "Al descargar una zona (con cobertura) sale «Caminos guardados para calcular rutas sin conexión». En la ficha de la zona: «✓ Caminos guardados…» con el número de tramos."],
         [87, "Zona ya descargada (Sabaiza)", "En su ficha, «Añadir caminos (solo con conexión)». No vuelve a bajar los mapas, solo los caminos."],
@@ -4584,9 +4629,9 @@
   };
   // Orden por importancia (pensado para la salida en coche del viernes): primero mapas sin conexión, luego modo oscuro y sitios, luego lo de navegar
   (function () {
-    var og = ["0.5: caminos sin conexión", "0.4.1: detalle máximo solo junto a caminos", "0.4: mapas sin conexión", "0.3.1: sitios, avisos y modo oscuro", "Correcciones del 14-12", "En casa, antes de salir",
+    var og = ["0.6: caminos del IGN", "0.5: caminos sin conexión", "0.4.1: detalle máximo solo junto a caminos", "0.4: mapas sin conexión", "0.3.1: sitios, avisos y modo oscuro", "Correcciones del 14-12", "En casa, antes de salir",
       "Navegar una ruta (5a)", "Fuera de ruta, en la ruta", "Fuera de ruta, yendo al inicio", "Acercamiento e ir a un punto (5b)", "Resumen de la salida", "Pendientes de antes", "Retoques de la interfaz (parte 7)", "Enviar a Claude (parte 8)"];
-    var pr = [88, 86, 90, 87, 89, 91, 92, 93, 85, 80, 83, 82, 81, 84, 76, 73, 75, 74, 79, 77, 78, 70, 69, 71, 62, 63, 67, 68, 64, 65, 66, 72], rank = {};
+    var pr = [94, 95, 96, 97, 88, 86, 90, 87, 89, 91, 92, 93, 85, 80, 83, 82, 81, 84, 76, 73, 75, 74, 79, 77, 78, 70, 69, 71, 62, 63, 67, 68, 64, 65, 66, 72], rank = {};
     pr.forEach(function (n, i) { rank[n] = i; });
     var G = LISTA_COMPROBAR.grupos;
     G.forEach(function (g, i) { g.i = i; });
@@ -5224,19 +5269,20 @@
   }
   function guardarRed(id, red) { return op("redes", "readwrite", function (tx) { tx.objectStore("redes").put(red, id); }); }
   function leerRed(id) { return op("redes", "readonly", function (tx) { return tx.objectStore("redes").get(id); }); }
-  function cargarRed(z) {
-    if (!z.red) return Promise.resolve(null);
-    if (!redesMem[z.id]) redesMem[z.id] = leerRed(z.id).then(function (r) { return r && r.e ? prepararRed(r) : null; }).catch(function () { return null; });
-    return redesMem[z.id];
+  function cargarRed(z, ign) {
+    if (!(ign ? z.redIgn : z.red)) return Promise.resolve(null);
+    var k = z.id + (ign ? "|ign" : "");
+    if (!redesMem[k]) redesMem[k] = leerRed(k).then(function (r) { return r && r.e ? prepararRed(r) : null; }).catch(function () { return null; });
+    return redesMem[k];
   }
   // Construye y guarda la red de la zona. «elementos»: los caminos de OpenStreetMap ya pedidos; si no, los pide.
   function anadirRed(z, elementos, caja) {
-    var b = caja || cajaZonaRed(z);
+    var b = caja || cajaZonaRed(z), t0 = Date.now();
     return (elementos ? Promise.resolve(elementos) : pedirOSM(b)).then(function (el) {
       var red = construirRed(el, [b.w, b.s, b.e, b.n]);
       if (!red.e.length) throw new Error("ninguno");
       return guardarRed(z.id, red).then(function () {
-        delete redesMem[z.id]; z.red = true; z.cajaRed = red.caja; z.aristas = red.e.length;
+        delete redesMem[z.id]; z.red = true; z.cajaRed = red.caja; z.aristas = red.e.length; z.msRed = Date.now() - t0;
         return guardarZona(z);
       });
     });
@@ -5244,6 +5290,58 @@
   function kmLineas(l) {
     var m = 0; l.forEach(function (r) { for (var i = 0; i + 1 < r.length; i++) m += distancia({ lng: r[i][0], lat: r[i][1] }, { lng: r[i + 1][0], lat: r[i + 1][1] }); });
     return m / 1000;
+  }
+
+  // ----- Red del IGN (0.6): servicio OGC API-Features del IGN (solo se envía el rectángulo de la zona) -----
+  var IGN_URL = "https://api-features.idee.es/collections/roadlink/items";
+  function pedirIGN(b) {
+    var feats = [], pag = 0, ctl = new AbortController(), t = setTimeout(function () { ctl.abort(); }, 120000);
+    function pide(url) {
+      return fetch(url, { signal: ctl.signal, headers: { "Accept": "application/geo+json, application/json" } }).then(function (r) {
+        if (!r.ok) throw new Error("http " + r.status);
+        return r.json();
+      }).then(function (j) {
+        if (!j || !Array.isArray(j.features)) throw new Error("datos");
+        feats = feats.concat(j.features);
+        var sig = (j.links || []).filter(function (l) { return l.rel === "next"; })[0];
+        if (sig && sig.href && j.features.length && ++pag < 80) {
+          if (sig.href.indexOf("https://api-features.idee.es/") !== 0) throw new Error("datos");
+          return pide(sig.href);
+        }
+        return feats;
+      });
+    }
+    var bb = [b.w, b.s, b.e, b.n].map(function (x) { return x.toFixed(5); }).join(",");
+    return pide(IGN_URL + "?f=json&limit=1000&bbox=" + bb).catch(function (e) {
+      if (e && e.message === "http 400") { feats = []; pag = 0; return pide(IGN_URL + "?f=json&limit=100&bbox=" + bb); }
+      throw e;
+    }).then(function (f) { clearTimeout(t); return f; }, function (e) { clearTimeout(t); throw e; });
+  }
+  function anadirRedIGN(z) {
+    var b = cajaZonaRed(z), t0 = Date.now();
+    return pedirIGN(b).then(function (feats) {
+      var red = construirRedIGN(feats, [b.w, b.s, b.e, b.n]);
+      if (!red.e.length) throw new Error("ninguno");
+      return guardarRed(z.id + "|ign", red).then(function () {
+        delete redesMem[z.id + "|ign"]; z.redIgn = true; z.cajaIgn = red.caja; z.aristasIgn = red.e.length; z.formasIgn = red.formas; z.msIgn = Date.now() - t0;
+        return guardarZona(z);
+      });
+    });
+  }
+  function motivoIGN(e) {
+    var m = e && e.message || "";
+    if (m === "ninguno") return "el IGN no tiene caminos en esa zona";
+    if (/^http/.test(m)) return "el servicio del IGN respondió «" + m + "»";
+    if (m === "datos") return "el servicio del IGN devolvió algo que no entiendo";
+    return "no se ha podido leer el servicio del IGN (sin conexión, ocupado o no deja leerlo desde la app)";
+  }
+  // Guarda las dos redes de la zona (OpenStreetMap e IGN) a la vez; cada una puede fallar por separado
+  function guardarRedes(z, elOSM, cajaOSM) {
+    var r = { osm: false, ign: false, motivoIgn: "" };
+    return Promise.all([
+      anadirRed(z, elOSM, cajaOSM).then(function () { r.osm = true; }, function () {}),
+      anadirRedIGN(z).then(function () { r.ign = true; }, function (e) { r.motivoIgn = motivoIGN(e); })
+    ]).then(function () { return r; });
   }
 
   // ----- Almacén -----
@@ -5526,7 +5624,9 @@
         guardarZona(z).then(function () {
           trasAtras = function () { if (dibVisible) { trasAtras = function () { iniciarDescarga(z); }; history.back(); } else iniciarDescarga(z); };
           cerrarHoja();
-          anadirRed(z, cajaOSM ? elOSM : null, cajaOSM).then(function () { toast("Caminos guardados para calcular rutas sin conexión"); }, function () { toast("No he podido guardar los caminos para calcular sin conexión; añádelos desde la zona"); });
+          guardarRedes(z, cajaOSM ? elOSM : null, cajaOSM).then(function (r) {
+            toast(r.osm || r.ign ? "Caminos guardados: OpenStreetMap " + (r.osm ? "✓" : "✗") + " · IGN " + (r.ign ? "✓" : "✗") : "No he podido guardar los caminos; añádelos desde la zona");
+          });
         }).catch(function () { zonas = zonas.filter(function (x) { return x !== z; }); toast("No se ha podido guardar la zona"); });
       };
     });
@@ -5626,12 +5726,13 @@
       $$("[data-z]").forEach(function (b) { b.onclick = function () { var z = zonas.filter(function (x) { return x.id === b.dataset.z; })[0]; if (z) hojaZona(z); }; });
     });
   }
-  function hojaZona(z) {
+  function hojaZona(z, aviso) {
     var activa = desc.activo && desc.zona.id === z.id;
     abrirHoja('<div class="cab"><h2>' + esc(z.nombre) + '</h2><button class="cerrar" id="hzz-x" aria-label="Cerrar">×</button></div>' +
       '<p class="pista">' + estadoZonaTxt(z) + ' · ' + pesoTxt(z.bytes || 0) + ' · ' + (z.tipo === "ruta" ? 'franja de ' + z.ancho + ' m a cada lado de una ruta' : (z.caminos ? 'zona dibujada con máximo detalle junto a caminos, ' : 'zona dibujada, ') + areaKm2(z.pts).toLocaleString("es-ES", { maximumFractionDigits: 1 }) + ' km²') + ' · ' + fechaHora(z.creado) + '</p>' +
-      '<p class="pista">' + (z.red ? '✓ Caminos guardados para calcular rutas sin conexión (' + nm(z.aristas || 0) + ' tramos de OpenStreetMap).' : 'Sin caminos para calcular rutas sin conexión.') + '</p>' +
-      (z.red ? '' : '<div class="acciones"><button id="hzz-red">Añadir caminos (solo con conexión)</button></div>') +
+      '<p class="pista">' + (z.red ? '✓ OpenStreetMap: ' + nm(z.aristas || 0) + ' tramos guardados' + (z.msRed ? ' (' + Math.max(1, Math.round(z.msRed / 1000)) + ' s)' : '') + '.' : 'OpenStreetMap: sin caminos guardados.') + '<br>' + (z.redIgn ? '✓ IGN: ' + nm(z.aristasIgn || 0) + ' tramos guardados' + (z.msIgn ? ' (' + Math.max(1, Math.round(z.msIgn / 1000)) + ' s)' : '') + '.' : 'IGN: sin caminos guardados.') + '</p>' +
+      (aviso ? '<p class="err">' + esc(aviso) + '</p>' : '') +
+      ((z.red && z.redIgn) ? '' : '<div class="acciones">' + (z.red ? '' : '<button id="hzz-red">Añadir OpenStreetMap</button>') + (z.redIgn ? '' : '<button id="hzz-ign">Añadir IGN</button>') + '</div><p class="pista">Solo con conexión. Se envía únicamente el rectángulo de la zona.</p>') +
       '<div class="acciones"><button id="hzz-ver">Ver en el mapa</button>' +
       (activa ? '<button id="hzz-pausa">Pausar</button>' : (z.estado !== "completa" ? '<button class="ok" id="hzz-seguir">' + (z.estado === "pendiente" ? "Empezar" : "Seguir") + '</button>' : '')) + '</div>' +
       '<div class="acciones"><button id="hzz-vol">Volver</button><button class="peligro" id="hzz-del">Borrar del móvil</button></div>', "Zona descargada", function () {
@@ -5639,7 +5740,11 @@
       $("#hzz-ver").onclick = function () { verZona(z); };
       if ($("#hzz-red")) $("#hzz-red").onclick = function () {
         this.disabled = true; this.textContent = "Buscando los caminos…";
-        anadirRed(z).then(function () { toast("Caminos guardados"); hojaZona(z); }, function (e) { toast(e && e.message === "ninguno" ? "No hay caminos en la zona" : "No se ha podido (¿sin conexión o servicio ocupado?)"); hojaZona(z); });
+        anadirRed(z).then(function () { toast("Caminos guardados"); hojaZona(z); }, function (e) { hojaZona(z, e && e.message === "ninguno" ? "OpenStreetMap no tiene caminos en la zona." : "OpenStreetMap: no se ha podido (¿sin conexión o servicio ocupado?)."); });
+      };
+      if ($("#hzz-ign")) $("#hzz-ign").onclick = function () {
+        this.disabled = true; this.textContent = "Buscando los caminos…";
+        anadirRedIGN(z).then(function () { toast("Caminos del IGN guardados"); hojaZona(z); }, function (e) { hojaZona(z, "IGN: " + motivoIGN(e) + "."); });
       };
       if ($("#hzz-pausa")) $("#hzz-pausa").onclick = function () { desc.parar = true; desc.motivo = ""; cerrarHoja(); };
       if ($("#hzz-seguir")) $("#hzz-seguir").onclick = function () { trasAtras = function () { iniciarDescarga(z); }; cerrarHoja(); };
@@ -5664,8 +5769,8 @@
         tx.oncomplete = function () { ok(); }; tx.onerror = tx.onabort = function () { mal(tx.error); };
       }).then(function () { return lote(desde + 500); });
     }
-    delete redesMem[z.id];
-    return lote(0).then(function () { return op(["zonas", "redes"], "readwrite", function (tx) { tx.objectStore("zonas").delete(z.id); tx.objectStore("redes").delete(z.id); }); }).then(function () { zonas = zonas.filter(function (o) { return o.id !== z.id; }); });
+    delete redesMem[z.id]; delete redesMem[z.id + "|ign"];
+    return lote(0).then(function () { return op(["zonas", "redes"], "readwrite", function (tx) { tx.objectStore("zonas").delete(z.id); tx.objectStore("redes").delete(z.id); tx.objectStore("redes").delete(z.id + "|ign"); }); }).then(function () { zonas = zonas.filter(function (o) { return o.id !== z.id; }); });
   }
   function quitarVistaZona() {
     clearTimeout(relojVista);
@@ -5753,8 +5858,14 @@
   pintarPanelDatos();
 
   // ---------- Novedades: una vez por versión, al abrirla por primera vez ----------
-  var NOVEDADES = ["<b>Arreglado</b>: al desplegar los datos con la flecha, el panel se quedaba congelado y con una salida en marcha «Terminar» no la guardaba bien.",
-    "Para probarlo: en parado, inicia una salida, despliega los datos, comprueba que se abre y termina."];
+  var NOVEDADES = ["<b>Arreglado</b> (0.5.1): al desplegar los datos con la flecha el panel se congelaba y «Terminar» no guardaba bien la salida.",
+    "<b>Caminos del IGN</b>: al descargar una zona se guardan también los caminos del IGN (además de los de OpenStreetMap). Si OpenStreetMap no encuentra camino sin conexión, se prueba con el del IGN. En zonas ya descargadas: ficha → «Añadir IGN». Puntos 94 a 97 de «Comprobar».",
+    "Antes (0.5): <b>Caminos sin conexión</b>: al descargar una zona se guardan también sus caminos (OpenStreetMap). Sin cobertura, la app calcula rutas, «ir hasta aquí», «volver» y «volver a la ruta» dentro de esa zona.",
+    "<b>Indicaciones de giro</b>: arriba sale «En 200 m, gira a la derecha» con un pitido corto (se quita en Ajustes). Para tu zona ya descargada: ábrela y pulsa «Añadir caminos».",
+    "Para probarlo: puntos 86 a 93 de «Comprobar».",
+    "Antes (0.4.2): <b>Mover la zona entera</b>: al dibujar una zona sale un círculo morado con ✥ en el centro; arrástralo y se mueve todo el polígono.",
+    "Al pulsar «Descargar» con la opción de caminos, ya no parece que no pasa nada: sale «Preparando…» mientras se calcula (y se aprovecha el cálculo que ya estaba hecho).",
+    "Para probarlo: puntos 84 y 85 de «Comprobar»."];
   function mostrarNovedades() {
     if (leer("versionVista", "") === VERSION_APP || hojaAbierta) return;
     abrirHoja('<h2>Nuevo en la ' + VERSION_APP + '</h2><ul style="padding-left:20px;line-height:1.45">' + NOVEDADES.map(function (n) { return '<li>' + n + '</li>'; }).join("") + '</ul><div class="acciones"><button class="ok" id="nov-ok">Vale</button></div>', "Novedades", function () {
