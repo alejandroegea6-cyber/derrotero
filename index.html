@@ -774,7 +774,7 @@
 <script>
 (function () {
   "use strict";
-  var VERSION_APP = "0.6.1";
+  var VERSION_APP = "0.6.2";
   var $ = function (s) { return document.querySelector(s); };
   var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
 
@@ -4708,6 +4708,7 @@
         [98, "Ver los caminos", "Ajustes → «Ver caminos de las zonas descargadas». En la zona descargada salen los caminos en blanco y abajo a la izquierda la leyenda, encima de la escala."],
         [99, "Solo IGN en amarillo", "Los caminos amarillos son los que el IGN tiene y OpenStreetMap no. Anotar si son pistas reales o sobran."],
         [100, "Privados y prohibidos en gris", "En la ficha de la zona, «Actualizar OpenStreetMap (privados y cerrados)» con conexión. Después salen en gris oscuro (privado) y gris claro (prohibido el paso). Anotar los que veas mal."],
+        [106, "Ampliar una zona", "Ficha de una zona dibujada → «Ampliar zona»: sale el dibujo con su contorno; arrastra un punto para agrandarla y «Descargar…». Debe decir cuántas teselas son nuevas y bajar solo esas. Después, sus caminos se vuelven a guardar y cubren la parte nueva."],
         [103, "Atrás entre pantallas", "Ajustes → Mapas sin conexión → una zona: el gesto de atrás vuelve a la lista de zonas, luego cierra la hoja, luego Ajustes. Probar también con la ficha de una ruta y con «Volver»."],
         [104, "Atrás: vista anterior del mapa", "Mueve el mapa con el dedo o haz zoom y haz el gesto de atrás: vuelve a donde estabas (hasta 12 vistas). Si estabas siguiendo tu posición, vuelve a centrar."],
         [105, "Atrás: no salir de la app", "En el mapa sin nada abierto, el primer gesto avisa «Vuelve a hacer el gesto para salir»; el segundo, en menos de 2,5 s, sale. Con una salida grabando, nunca sale. Anotar si Android sale al primer gesto."],
@@ -5718,14 +5719,15 @@
       });
     }, 60);
   }
-  function entrarDibujo(ini) {
+  function entrarDibujo(ini, amplia) {
     if (dibVisible) return;
     soltarMapa(); quitarVistaZona();
     var c = mapa.getCenter();
-    dib = { pts: ini || cuadrado(c.lng, c.lat, 8000), marcas: [], vez: 0 };
+    dib = { pts: ini || cuadrado(c.lng, c.lat, 8000), marcas: [], vez: 0, amplia: amplia || null };
     history.pushState({ capa: "zona" }, ""); dibVisible = true; pantalla = "Dibujar zona";
     document.body.classList.add("dibujando");
     $("#zona-barra").hidden = false; $("#zona-pie").hidden = false;
+    if (amplia) toast("Arrastra los puntos y toca un lado para ampliar «" + amplia.nombre + "»");
     mapaListo.then(function () {
       if (!dib) return;
       if (!mapa.getSource("zona-dib")) {
@@ -5765,17 +5767,19 @@
   $("#zb-cancel").onclick = function () { history.back(); };
   $("#zb-desc").onclick = function () {
     if (!dib) return;
-    hojaConfirmarZona({ tipo: "poligono", pts: dib.pts.slice() }, "Zona " + new Date().toLocaleDateString("es-ES", { day: "numeric", month: "short" }), cerrarHoja);
+    var am = dib.amplia;
+    hojaConfirmarZona({ tipo: "poligono", pts: dib.pts.slice() }, am ? am.nombre : "Zona " + new Date().toLocaleDateString("es-ES", { day: "numeric", month: "short" }), cerrarHoja, undefined, am);
   };
 
   // ----- Confirmar y descargar -----
-  function hojaConfirmarZona(base, nombreDef, volver, despuesDeHoja) {
-    var zona = { tipo: base.tipo, pts: base.pts, linea: base.linea, ancho: base.ancho, capas: CAPAS_DESC.slice() }, listo = null, poli = base.tipo !== "ruta", sobre = poli, caminos = null, vez = 0;
-    abrirHoja('<h2>Descargar mapa sin conexión</h2><label class="f" for="dz-n">Nombre</label><input id="dz-n" class="fs-campo" type="text" maxlength="40" value="' + esc(nombreDef) + '">' +
+  function hojaConfirmarZona(base, nombreDef, volver, despuesDeHoja, amplia) {
+    var zona = { tipo: base.tipo, pts: base.pts, linea: base.linea, ancho: base.ancho, capas: (amplia && amplia.capas ? amplia.capas : CAPAS_DESC).slice() }, listo = null, poli = base.tipo !== "ruta", sobre = poli, caminos = null, vez = 0;
+    abrirHoja('<h2>' + (amplia ? 'Ampliar la zona' : 'Descargar mapa sin conexión') + '</h2><label class="f" for="dz-n">Nombre</label><input id="dz-n" class="fs-campo" type="text" maxlength="40" value="' + esc(nombreDef) + '">' +
       (poli ? '<label class="f" style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="dz-cam" checked style="margin-top:4px"><span>Máximo detalle solo junto a los caminos (' + ANCHO_CAMINO + ' m a cada lado); el resto, a nivel ' + ZBASE + '.</span></label>' : "") +
+      (!amplia ? '<label class="f" style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="dz-topo" checked style="margin-top:4px"><span>Incluir también el mapa topográfico (ahorra poco: el topográfico es solo una pequeña parte de las teselas).</span></label>' : "") +
       '<p class="pista" id="dz-info">Calculando el tamaño…</p><div id="dz-av"></div>' +
-      '<p class="pista">' + (poli ? 'Los caminos se piden a OpenStreetMap enviando solo el rectángulo de la zona. ' : "") + 'Satélite y topográfico, más unos niveles lejanos de colchón. Mantén la app abierta y la pantalla encendida mientras baja; se puede pausar y seguir. Mapas © Instituto Geográfico Nacional (CC BY 4.0)' + (poli ? '; caminos © OpenStreetMap contributors' : "") + '.</p>' +
-      '<div class="acciones"><button id="dz-no">Cancelar</button><button class="ok" id="dz-si" disabled>Descargar</button></div>', "Descargar zona", function () {
+      '<p class="pista">' + (poli ? 'Los caminos se piden a OpenStreetMap enviando solo el rectángulo de la zona. ' : "") + 'Satélite' + (amplia ? (zona.capas.length > 1 ? ' y topográfico' : '') : ' (y el topográfico si lo dejas marcado)') + ', más unos niveles lejanos de colchón. Mantén la app abierta y la pantalla encendida mientras baja; se puede pausar y seguir. Mapas © Instituto Geográfico Nacional (CC BY 4.0)' + (poli ? '; caminos © OpenStreetMap contributors' : "") + '.</p>' +
+      '<div class="acciones"><button id="dz-no">Cancelar</button><button class="ok" id="dz-si" disabled>' + (amplia ? 'Ampliar y descargar' : 'Descargar') + '</button></div>', "Descargar zona", function () {
       $("#dz-no").onclick = volver || cerrarHoja;
       function calcular() {
         var mi = ++vez; listo = null; $("#dz-si").disabled = true; $("#dz-av").innerHTML = "";
@@ -5796,6 +5800,12 @@
           $("#dz-av").innerHTML = (zona.caminos ? "" : (poli && sobre === false && base.tipo !== "ruta" ? '<p class="pista">Sin filtrar por caminos: todo al máximo detalle.</p>' : "")) + av;
           $("#dz-si").disabled = e.r.total > MAX_TESELAS;
           listo = e;
+          if (amplia && e.r.total <= MAX_TESELAS) clavesGuardadas().then(function (ya) {
+            if (mi !== vez || !document.body.contains($("#dz-info"))) return;
+            var l = listaTeselas(zona), falta = 0, tot = l.length / 4;
+            for (var i = 0; i < tot; i++) if (!ya.has(claveL(zona, l, i * 4))) falta++;
+            $("#dz-av").insertAdjacentHTML("afterbegin", '<p class="pista"><b>Solo se bajan las teselas nuevas: ' + nm(falta) + ' de ' + nm(tot) + ' (≈ ' + pesoTxt(e.bytes * (tot ? falta / tot : 0)) + ').</b> Las que ya tienes no se repiten.</p>');
+          });
         }); }, 40);
       }
       function buscar() {
@@ -5810,6 +5820,7 @@
           $("#dz-av").insertAdjacentHTML("afterbegin", '<p class="err">No he podido pedir los caminos (' + (e && e.message === "ninguno" ? "no hay ninguno en la zona" : "¿sin conexión o servicio ocupado?") + '). Se descargaría todo al máximo detalle; puedes volver a marcar la casilla para reintentar.</p>');
         });
       }
+      if ($("#dz-topo")) $("#dz-topo").onchange = function () { zona.capas = this.checked ? CAPAS_DESC.slice() : ["satelite"]; cacheFilas.delete(zona); calcular(); };
       if (poli) {
         $("#dz-cam").onchange = function () { sobre = this.checked; if (sobre && !caminos) buscar(); else calcular(); };
         buscar();
@@ -5817,9 +5828,13 @@
       $("#dz-si").onclick = function () {
         if (!listo) return;
         $("#dz-si").disabled = true; $("#dz-si").textContent = "Preparando…";
-        var now = Date.now(), z = { id: "z" + now, nombre: $("#dz-n").value.trim() || nombreDef, tipo: zona.tipo, pts: zona.pts, linea: zona.linea, ancho: zona.ancho, capas: zona.capas, caminos: zona.caminos, zbase: zona.caminos ? ZBASE : undefined, anchoC: zona.caminos ? ANCHO_CAMINO : undefined, creado: now, estado: "pendiente", total: listo.r.total, hechas: 0, bytes: 0 };
+        var now = Date.now(), z = amplia ? amplia : { id: "z" + now, nombre: $("#dz-n").value.trim() || nombreDef, tipo: zona.tipo, pts: zona.pts, linea: zona.linea, ancho: zona.ancho, capas: zona.capas, caminos: zona.caminos, zbase: zona.caminos ? ZBASE : undefined, anchoC: zona.caminos ? ANCHO_CAMINO : undefined, creado: now, estado: "pendiente", total: listo.r.total, hechas: 0, bytes: 0 };
+        if (amplia) {   // se cambia la zona que ya existía: nuevo contorno y caminos; las teselas ya bajadas se conservan
+          z.nombre = $("#dz-n").value.trim() || nombreDef; z.pts = zona.pts; z.caminos = zona.caminos; z.zbase = zona.caminos ? ZBASE : undefined; z.anchoC = zona.caminos ? ANCHO_CAMINO : undefined;
+          z.estado = "pendiente"; z.total = listo.r.total; z.fallidas = 0; cacheFilas.delete(z);
+        }
         if (cacheFilas.get(zona)) cacheFilas.set(z, cacheFilas.get(zona));
-        zonas.push(z);
+        if (!amplia) zonas.push(z);
         var elOSM = caminos && caminos.elementos, cajaOSM = poli && elOSM ? cajaDe(zona.pts) : null;
         guardarZona(z).then(function () {
           trasAtras = function () { if (dibVisible) { trasAtras = function () { iniciarDescarga(z); }; history.back(); } else iniciarDescarga(z); };
@@ -5827,7 +5842,7 @@
           guardarRedes(z, cajaOSM ? elOSM : null, cajaOSM).then(function (r) {
             toast(r.osm || r.ign ? "Caminos guardados: OpenStreetMap " + (r.osm ? "✓" : "✗") + " · IGN " + (r.ign ? "✓" : "✗") : "No he podido guardar los caminos; añádelos desde la zona");
           });
-        }).catch(function () { zonas = zonas.filter(function (x) { return x !== z; }); toast("No se ha podido guardar la zona"); });
+        }).catch(function () { if (!amplia) zonas = zonas.filter(function (x) { return x !== z; }); toast("No se ha podido guardar la zona"); });
       };
     });
   }
@@ -5933,11 +5948,15 @@
       '<p class="pista">' + (z.red ? '✓ OpenStreetMap: ' + nm(z.aristas || 0) + ' tramos guardados' + (z.msRed ? ' (' + Math.max(1, Math.round(z.msRed / 1000)) + ' s)' : '') + '.' : 'OpenStreetMap: sin caminos guardados.') + '<br>' + (z.redIgn ? '✓ IGN: ' + nm(z.aristasIgn || 0) + ' tramos guardados' + (z.msIgn ? ' (' + Math.max(1, Math.round(z.msIgn / 1000)) + ' s)' : '') + '.' : 'IGN: sin caminos guardados.') + '</p>' +
       (aviso ? '<p class="err">' + esc(aviso) + '</p>' : '') +
       ((z.red && z.vis && z.redIgn) ? '' : '<div class="acciones">' + (z.red ? (z.vis ? '' : '<button id="hzz-red">Actualizar OpenStreetMap (privados y cerrados)</button>') : '<button id="hzz-red">Añadir OpenStreetMap</button>') + (z.redIgn ? '' : '<button id="hzz-ign">Añadir IGN</button>') + '</div><p class="pista">Solo con conexión. Se envía únicamente el rectángulo de la zona.</p>') +
-      '<div class="acciones"><button id="hzz-ver">Ver en el mapa</button>' +
+      '<div class="acciones"><button id="hzz-ver">Ver en el mapa</button>' + (z.tipo !== "ruta" && !activa ? '<button id="hzz-amp">Ampliar zona</button>' : '') +
       (activa ? '<button id="hzz-pausa">Pausar</button>' : (z.estado !== "completa" ? '<button class="ok" id="hzz-seguir">' + (z.estado === "pendiente" ? "Empezar" : "Seguir") + '</button>' : '')) + '</div>' +
       '<div class="acciones"><button id="hzz-vol">Volver</button><button class="peligro" id="hzz-del">Borrar del móvil</button></div>', "Zona descargada", function () {
       $("#hzz-x").onclick = cerrarHoja; $("#hzz-vol").onclick = hojaZonas;
       $("#hzz-ver").onclick = function () { verZona(z); };
+      if ($("#hzz-amp")) $("#hzz-amp").onclick = function () {
+        if (desc.activo) { toast("Hay una descarga en marcha: espera o pausa"); return; }
+        desenrollar(function () { entrarDibujo(z.pts.map(function (q) { return [q[0], q[1]]; }), z); });
+      };
       if ($("#hzz-red")) $("#hzz-red").onclick = function () {
         this.disabled = true; this.textContent = "Buscando los caminos…";
         anadirRed(z).then(function () { toast("Caminos guardados"); hojaZona(z); }, function (e) { hojaZona(z, e && e.message === "ninguno" ? "OpenStreetMap no tiene caminos en la zona." : "OpenStreetMap: no se ha podido (¿sin conexión o servicio ocupado?)."); });
@@ -6058,10 +6077,12 @@
   pintarPanelDatos();
 
   // ---------- Novedades: una vez por versión, al abrirla por primera vez ----------
-  var NOVEDADES = ["<b>Caminos dibujados</b>: Ajustes → «Ver caminos de las zonas descargadas». Blanco: están en OpenStreetMap; amarillo: solo en el IGN; gris oscuro: privados; gris claro: prohibido el paso. Abajo a la izquierda sale la leyenda. Para ver los grises, en la ficha de la zona pulsa «Actualizar OpenStreetMap» (con conexión).",
+  var NOVEDADES = ["<b>Descargas más ligeras</b>: casilla para no bajar el topográfico (ahorra poco; lo que más pesa es el satélite).",
+    "<b>Ampliar zona</b>: en la ficha de una zona dibujada, «Ampliar zona»: arrastra los puntos o añade lados y solo se bajan las teselas nuevas.",
+    "<b>Caminos dibujados</b>: Ajustes → «Ver caminos de las zonas descargadas». Blanco: están en OpenStreetMap; amarillo: solo en el IGN; gris oscuro: privados; gris claro: prohibido el paso. Abajo a la izquierda sale la leyenda. Para ver los grises, en la ficha de la zona pulsa «Actualizar OpenStreetMap» (con conexión).",
     "<b>Ajustes en carpetas</b>: los grupos se pliegan y se despliegan tocando su título; al abrir solo está abierta «Mapa».",
     "<b>Gesto de atrás</b>: de una pantalla dentro de otra vuelve a la anterior; en el mapa, vuelve a la vista anterior y, si no hay, avisa antes de salir (con una salida en marcha no sale).",
-    "Para probarlo: puntos 98 a 105 de «Comprobar».",
+    "Para probarlo: puntos 98 a 106 de «Comprobar».",
     "Antes (0.6): <b>Arreglado</b> (0.5.1): al desplegar los datos con la flecha el panel se congelaba y «Terminar» no guardaba bien la salida.",
     "<b>Caminos del IGN</b>: al descargar una zona se guardan también los caminos del IGN (además de los de OpenStreetMap). Si OpenStreetMap no encuentra camino sin conexión, se prueba con el del IGN. En zonas ya descargadas: ficha → «Añadir IGN». Puntos 94 a 97 de «Comprobar».",
     "Antes (0.5): <b>Caminos sin conexión</b>: al descargar una zona se guardan también sus caminos (OpenStreetMap). Sin cobertura, la app calcula rutas, «ir hasta aquí», «volver» y «volver a la ruta» dentro de esa zona.",
