@@ -265,6 +265,10 @@
   .maplibregl-ctrl-scale { font-family: var(--letra); font-size: 12px; font-weight: 600; color: var(--texto); background: var(--panel);
     border: 2px solid var(--texto); border-top: none; border-radius: 0 0 4px 4px; padding: 0 4px; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
   body.editando .maplibregl-ctrl-bottom-left { display: none; }
+  .leyenda-caminos { pointer-events: none; display: flex; flex-wrap: wrap; gap: 2px 8px; max-width: 250px; margin-bottom: 4px !important; padding: 3px 6px; border-radius: 6px; background: var(--panel); color: var(--texto); font: 600 11px/1.3 var(--letra); box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+  .leyenda-caminos[hidden] { display: none; }
+  .leyenda-caminos span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .leyenda-caminos i { width: 14px; height: 4px; border-radius: 2px; box-shadow: 0 0 0 1px rgba(0,0,0,.55); }
   /* Cita del IGN */
   .maplibregl-ctrl-attrib { font-family: var(--letra); font-size: 12px; }
   .maplibregl-ctrl-bottom-right { z-index: 1; }
@@ -347,6 +351,10 @@
   .caja.expo .seg button { min-height: 40px; font-size: 16px; }
   .vacio { color: var(--suave); font-size: 17px; padding: 14px 18px; line-height: 1.35; }
 
+  .grupo.carp-cab { display: flex; justify-content: space-between; align-items: center; width: 100%; border: none; background: none; text-align: left; cursor: pointer; font-family: var(--letra); padding: 14px 18px 8px; border-top: 1px solid rgba(128,128,128,.25); }
+  .carp-cab .carp-fl { font-size: 20px; line-height: 1; transition: transform .15s; }
+  .carp-cab[aria-expanded="true"] .carp-fl { transform: rotate(90deg); }
+  .carp-cuerpo[hidden] { display: none; }
   .grupo { padding: 14px 18px 4px; font-size: 14px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--suave); }
   .ajuste {
     width: 100%; min-height: 50px; border: none; border-top: 1px solid var(--linea); background: transparent; color: var(--texto);
@@ -766,7 +774,7 @@
 <script>
 (function () {
   "use strict";
-  var VERSION_APP = "0.6";
+  var VERSION_APP = "0.6.1";
   var $ = function (s) { return document.querySelector(s); };
   var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
 
@@ -843,12 +851,27 @@
     var as_ = $("#aviso-sitio"); if (as_ && /^Sitio guardado/.test(as_.textContent)) as_.hidden = true;
     var h = $("#hoja");
     h.innerHTML = html; h.hidden = false; $("#velo").hidden = false; h.scrollTop = 0;
-    if (!hojaAbierta) { history.pushState({ capa: "hoja" }, ""); hojaAbierta = true; }
+    if (!hojaAbierta) { history.pushState({ capa: "hoja" }, ""); hojaAbierta = true; pilaHojas = []; }
+    else if (hojaActual && hojaActual.nombre !== nombre) {
+      // Una hoja que abre otra: el gesto de atrás vuelve a la anterior. Si se vuelve a una que ya estaba debajo, se quitan las de encima.
+      var q = -1; pilaHojas.forEach(function (v, i) { if (v.nombre === nombre) q = i; });
+      if (q >= 0) { var n = pilaHojas.length - q; pilaHojas.length = q; ignorarPop++; history.go(-n); }
+      else { pilaHojas.push(hojaActual); history.pushState({ capa: "hoja" }, ""); }
+    }
+    hojaActual = { html: html, nombre: nombre, alAbrir: alAbrir };
     h.dataset.nombre = nombre;
     if (alAbrir) alAbrir(h);
   }
-  function quitarHoja() { $("#hoja").hidden = true; $("#velo").hidden = true; $("#hoja").innerHTML = ""; hojaAbierta = false; }
-  function cerrarHoja() { if (hojaAbierta) history.back(); }
+  var pilaHojas = [], hojaActual = null, cierreTotal = false, ignorarPop = 0;
+  function quitarHoja() { $("#hoja").hidden = true; $("#velo").hidden = true; $("#hoja").innerHTML = ""; hojaAbierta = false; pilaHojas = []; hojaActual = null; }
+  function volverHoja() {   // atrás con varias hojas: vuelve a la anterior
+    var v = pilaHojas.pop(), h = $("#hoja");
+    hojaActual = v; h.innerHTML = v.html; h.scrollTop = 0; h.dataset.nombre = v.nombre;
+    if (v.alAbrir) v.alAbrir(h);
+  }
+  // Cierra la hoja (y las que tenga debajo) de una vez
+  function cerrarHoja() { if (hojaAbierta) { var n = pilaHojas.length + 1; if (n > 1) cierreTotal = true; history.go(-n); } }
+  function atrasUno() { if (hojaAbierta) cerrarHoja(); else history.back(); }
 
   var X_CERRAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
   var X_PLEGAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
@@ -887,7 +910,10 @@
   // Orden de las capas: resumen (abajo) → panel → hoja (arriba). Atrás quita la de arriba.
   var resAbierto = false, trasAtras = null;
   window.addEventListener("popstate", function () {
-    if (hojaAbierta) quitarHoja();
+    if (ignorarPop > 0) { ignorarPop--; return; }
+    var algoAbierto = hojaAbierta || panelAbierto || resAbierto || edVisible || dibVisible, st = history.state;
+    if (!algoAbierto && st && st.capa === "base") { atrasEnRaiz(); return; }
+    if (hojaAbierta) { if (pilaHojas.length && !cierreTotal) volverHoja(); else { cierreTotal = false; quitarHoja(); } }
     else if (panelAbierto) quitarPanel();
     else if (resAbierto) quitarResumen();
     else if (edVisible) quitarEditorVista();
@@ -898,6 +924,27 @@
   function desenrollar(cb) {
     if (hojaAbierta || panelAbierto || resAbierto) { trasAtras = function () { desenrollar(cb); }; history.back(); }
     else cb();
+  }
+  // Gesto de atrás en el mapa, sin nada abierto (0.6.1): primero vuelve a la vista anterior del mapa; si no hay, no sale de la app
+  // a la primera (avisa y hay que repetirlo; con una salida en marcha no sale). Chrome solo respeta entradas del historial creadas
+  // tras tocar la pantalla, por eso la entrada «raiz» se crea en el primer toque.
+  var vistasMapa = [], ultimoAtras = 0;
+  function prepararRaiz() {
+    try { if (!(history.state && history.state.capa === "raiz")) { history.replaceState({ capa: "base" }, ""); history.pushState({ capa: "raiz" }, ""); } } catch (e) {}
+  }
+  document.addEventListener("pointerup", prepararRaiz, { once: true, capture: true });
+  function atrasEnRaiz() {
+    var v = vistasMapa.pop();
+    if (v) { history.pushState({ capa: "raiz" }, ""); restaurarVista(v); return; }
+    if (typeof grab !== "undefined" && grab) { history.pushState({ capa: "raiz" }, ""); toast("Hay una salida en marcha: termínala antes de salir de la app"); return; }
+    var ahora = Date.now();
+    if (ahora - ultimoAtras < 2500) { history.back(); return; }   // segundo gesto seguido: sale de verdad
+    ultimoAtras = ahora; history.pushState({ capa: "raiz" }, ""); toast("Vuelve a hacer el gesto para salir de la app");
+  }
+  function restaurarVista(v) {
+    if (v.seguir) { centrar(); }
+    else { if (seguir) soltarMapa(); mapa.easeTo({ center: v.c, zoom: v.z, bearing: v.b, duration: 400 }); }
+    toast("Vista anterior del mapa");
   }
   $("#velo").addEventListener("click", cerrarHoja);
   // Tocar el mapa con un panel abierto: el primer toque solo cierra
@@ -1415,6 +1462,11 @@
   capas.push({ id: "vista-hueco", type: "line", source: "vista", filter: ES_HUECO, paint: { "line-color": "#C2185B", "line-width": 5, "line-dasharray": [1, 1.5] } });
   // Ruta que se sigue (0.3, parte 5): pendiente en violeta, hecha en gris; camino al inicio en azul a rayas
   fuentes.nav = { type: "geojson", data: vacio };
+  // Caminos de las zonas descargadas (0.6.1): blanco = OpenStreetMap, amarillo = solo IGN, gris oscuro = privado, gris claro = prohibido
+  fuentes.caminosRed = { type: "geojson", data: vacio };
+  var COLOR_CAMINO = ["match", ["get", "c"], "osm", "#FFFFFF", "ign", "#FFD21F", "priv", "#4A4A4A", "no", "#B8B8B8", "#FFFFFF"];
+  capas.push({ id: "caminos-red-borde", type: "line", source: "caminosRed", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#000000", "line-opacity": 0.45, "line-width": ["interpolate", ["linear"], ["zoom"], 11, 2.5, 18, 6] } });
+  capas.push({ id: "caminos-red", type: "line", source: "caminosRed", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": COLOR_CAMINO, "line-width": ["interpolate", ["linear"], ["zoom"], 11, 1.2, 18, 3.6] } });
   fuentes.acerc = { type: "geojson", data: vacio };
   capas.push({ id: "nav-borde", type: "line", source: "nav", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#FFFFFF", "line-width": 9, "line-opacity": 0.85 } });
   capas.push({ id: "nav-hecho", type: "line", source: "nav", filter: ["==", ["get", "tipo"], "hecho"], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#8A97A0", "line-width": 6 } });
@@ -1445,6 +1497,18 @@
   });
   mapa.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
   mapa.addControl(new maplibregl.ScaleControl({ maxWidth: 90, unit: "metric" }), "bottom-left");   // parte 7
+  // Leyenda de los caminos (0.6.1): control del mapa, queda justo encima de la escala; solo se ve con el interruptor activado
+  var leyendaCaminos = null;
+  mapa.addControl({
+    onAdd: function () {
+      var d = document.createElement("div"); d.className = "maplibregl-ctrl leyenda-caminos"; d.hidden = true;
+      d.innerHTML = [["#FFFFFF", "OpenStreetMap"], ["#FFD21F", "Solo IGN"], ["#4A4A4A", "Privado"], ["#B8B8B8", "No pasar"]].map(function (c) {
+        return '<span><i style="background:' + c[0] + '"></i>' + c[1] + '</span>';
+      }).join("");
+      leyendaCaminos = d; return d;
+    },
+    onRemove: function () { if (leyendaCaminos && leyendaCaminos.parentNode) leyendaCaminos.parentNode.removeChild(leyendaCaminos); }
+  }, "bottom-left");
   // La cita empieza plegada (botón «i») para no tapar el panel de datos
   mapa.once("load", function () { var a = document.querySelector(".maplibregl-ctrl-attrib"); if (a) a.classList.remove("maplibregl-compact-show"); });
   mapa.on("moveend", function () {
@@ -1452,6 +1516,17 @@
     guardar("vista", { centro: [c.lng, c.lat], zoom: mapa.getZoom(), rumbo: mapa.getBearing() });
   });
   var mapaListo = new Promise(function (ok) { mapa.once("style.load", ok); });
+  // Vistas anteriores del mapa (0.6.1): al empezar un movimiento hecho con los dedos, se guarda desde dónde empieza
+  mapa.on("movestart", function (e) {
+    if (!e.originalEvent) return;
+    var c = mapa.getCenter(), z = mapa.getZoom(), b = mapa.getBearing(), u = vistasMapa[vistasMapa.length - 1];
+    if (u) {
+      var m = dmR(u.c[0], u.c[1], c.lng, c.lat), ancho = 40075016 * Math.cos(c.lat * Math.PI / 180) / (512 * Math.pow(2, z)) * mapa.getContainer().clientWidth;
+      if (m < ancho * 0.35 && Math.abs(u.z - z) < 0.7 && Math.abs(u.b - b) < 30) return;
+    }
+    vistasMapa.push({ c: [c.lng, c.lat], z: z, b: b, seguir: seguir });
+    if (vistasMapa.length > 12) vistasMapa.shift();
+  });
 
   // ---------- Capa ----------
   function mostrarCapa() {
@@ -2255,11 +2330,23 @@
       };
     });
   }
+  // Ajustes agrupados en carpetas plegables (0.6.1): solo «Mapa» abierta de partida; se recuerda lo abierto mientras la app está abierta
+  var carpetasAj = { "Mapa": true };
+  function carpetasAjustes(html) {
+    var t = html.split(/<div class="grupo">([^<]*)<\/div>/), out = t[0];
+    for (var i = 1; i + 1 < t.length; i += 2) {
+      var n = t[i], ab = !!carpetasAj[n];
+      out += '<div class="carpeta"><button class="grupo carp-cab" data-carp="' + esc(n) + '" aria-expanded="' + ab + '"><span>' + n + '</span><span class="carp-fl" aria-hidden="true">›</span></button><div class="carp-cuerpo"' + (ab ? '' : ' hidden') + '>' + t[i + 1] + '</div></div>';
+    }
+    return out;
+  }
   function abrirAjustes() {
     var html =
       '<div class="grupo">Mapa</div>' +
       '<div class="seg" role="group" aria-label="Capa del mapa" style="margin: 4px 14px 8px"><button id="aj-capa-satelite"' + (capaActual === "satelite" ? ' class="sel"' : '') + '>Satélite</button><button id="aj-capa-topo"' + (capaActual === "topo" ? ' class="sel"' : '') + '>Topográfico</button></div>' +
       filaAj("Mapas sin conexión", '<span id="aj-zonas-v">' + resumenZonas() + '</span>', 'id="aj-zonas"') +
+      '<button class="ajuste" id="aj-caminos" role="switch" aria-checked="' + !!ajustes.caminosRed + '"><span>Ver caminos de las zonas descargadas</span>' + interruptor(ajustes.caminosRed) + '</button>' +
+      '<span class="nota-aj">Blanco: OpenStreetMap. Amarillo: solo IGN. Gris oscuro: privado. Gris claro: prohibido el paso (según OpenStreetMap; el IGN no lo dice). Con leyenda abajo a la izquierda.</span>' +
       '<div class="grupo">Navegación</div>' +
       filaAj("Clave de openrouteservice", claveOculta(), 'id="aj-clave"') +
       '<span class="nota-aj">Necesaria para que «Seguir camino» calcule el camino (con conexión).</span>' +
@@ -2297,12 +2384,25 @@
       '<div class="grupo">Acerca de</div>' +
       filaAj("Versión", VERSION_APP) +
       filaAj("Créditos", "Mapas: IGN (CC BY 4.0)");
+    html = carpetasAjustes(html);
     abrirPanel("ajustes", "Ajustes", html, function () {
+      $$(".carp-cab").forEach(function (b) {
+        b.onclick = function () {
+          var cuerpo = b.nextElementSibling, ab = cuerpo.hidden;
+          cuerpo.hidden = !ab; b.setAttribute("aria-expanded", String(ab)); carpetasAj[b.dataset.carp] = ab;
+        };
+      });
       $("#aj-datos").onclick = function () { abrirEditor(tipoPanel()); };
       engancharAjustesSitios();
       ["satelite", "topo"].forEach(function (c) { $("#aj-capa-" + c).onclick = function () {
         ponerCapa(c); $("#aj-capa-satelite").classList.toggle("sel", c === "satelite"); $("#aj-capa-topo").classList.toggle("sel", c === "topo");
       }; });
+      $("#aj-caminos").onclick = function () {
+        ajustes.caminosRed = !ajustes.caminosRed; guardarAjustes();
+        this.setAttribute("aria-checked", String(!!ajustes.caminosRed));
+        this.querySelector(".interruptor").classList.toggle("si", !!ajustes.caminosRed);
+        repintarCaminos();
+      };
       $("#aj-clave").onclick = abrirClave;
       $("#aj-fuera").onclick = hojaAvisoFuera;
       $("#aj-barra").onclick = function () {
@@ -2743,7 +2843,7 @@
         $("#da-no").onclick = cerrarHoja;
         $("#da-si").onclick = function () {
           trasAtras = function () { terminarEditor(); cerrarEditor(function () { pintarBotonRutas(); toast("Acercamiento descartado: vas sin guía"); }); };
-          history.back();
+          atrasUno();
         };
       });
       return;
@@ -2754,7 +2854,7 @@
       $("#ds-no").onclick = cerrarHoja;
       $("#ds-si").onclick = function () {
         trasAtras = function () { terminarEditor(); cerrarEditor(function () { pintarBotonRutas(); toast("Ruta descartada"); }); };
-        history.back();
+        atrasUno();
       };
     });
   });
@@ -2777,7 +2877,7 @@
             terminarEditor();
             cerrarEditor(function () { pestanaRutas = "rutas"; guardar("pestanaRutas", "rutas"); pintarBotonRutas(); pintarRutas(); toast("Ruta guardada"); setTimeout(function () { ofrecerMapa(r); }, 600); });
           };
-          history.back();
+          atrasUno();
         }).catch(function () { toast("No se pudo guardar la ruta"); });
       };
     });
@@ -2827,7 +2927,7 @@
   }
   function salirEdicion(mensaje, despues) {
     trasAtras = function () { terminarEditor(); cerrarEditor(function () { pintarBotonRutas(); if (despues) despues(); if (mensaje) toast(mensaje); }); };
-    if (hojaAbierta) history.back(); else { var f = trasAtras; trasAtras = null; f(); }
+    if (hojaAbierta) cerrarHoja(); else { var f = trasAtras; trasAtras = null; f(); }
   }
   function papeleraEdicion() {
     var cambios = hayCambios();
@@ -3830,7 +3930,7 @@
       }
       var hecho = function (rutas, msg) {
         var luego = function () { pestanaRutas = "rutas"; guardar("pestanaRutas", "rutas"); pintarRutas(); toast(msg); };
-        if (hojaAbierta) { trasAtras = luego; history.back(); } else luego();
+        if (hojaAbierta) { trasAtras = luego; cerrarHoja(); } else luego();
       };
       var pedirNombre = function (lineas, nombreDef, volver) {
         var c = cifrasRuta(rutaDeLineas(lineas));
@@ -4604,6 +4704,15 @@
         [77, "Ruta: ofrecer su mapa", "Al guardar una ruta sale «¿Descargar el mapa de esta ruta?» con margen ajustable y tamaño; también en su ficha."],
         [78, "Borrar una zona", "En la zona, «Borrar del móvil» libera el espacio (Ajustes muestra el total)."],
         [79, "Aviso del borde", "Sin conexión y con una zona completa, avisa al acercarte a menos de 200 m del borde y al salir."]] },
+      { g: "0.6.1: caminos dibujados", items: [
+        [98, "Ver los caminos", "Ajustes → «Ver caminos de las zonas descargadas». En la zona descargada salen los caminos en blanco y abajo a la izquierda la leyenda, encima de la escala."],
+        [99, "Solo IGN en amarillo", "Los caminos amarillos son los que el IGN tiene y OpenStreetMap no. Anotar si son pistas reales o sobran."],
+        [100, "Privados y prohibidos en gris", "En la ficha de la zona, «Actualizar OpenStreetMap (privados y cerrados)» con conexión. Después salen en gris oscuro (privado) y gris claro (prohibido el paso). Anotar los que veas mal."],
+        [103, "Atrás entre pantallas", "Ajustes → Mapas sin conexión → una zona: el gesto de atrás vuelve a la lista de zonas, luego cierra la hoja, luego Ajustes. Probar también con la ficha de una ruta y con «Volver»."],
+        [104, "Atrás: vista anterior del mapa", "Mueve el mapa con el dedo o haz zoom y haz el gesto de atrás: vuelve a donde estabas (hasta 12 vistas). Si estabas siguiendo tu posición, vuelve a centrar."],
+        [105, "Atrás: no salir de la app", "En el mapa sin nada abierto, el primer gesto avisa «Vuelve a hacer el gesto para salir»; el segundo, en menos de 2,5 s, sale. Con una salida grabando, nunca sale. Anotar si Android sale al primer gesto."],
+        [102, "Ajustes en carpetas", "Al abrir Ajustes solo está desplegada «Mapa»; tocar el título de otro grupo lo abre o lo cierra, y los interruptores y filas de dentro siguen funcionando (Tema, Pantalla nocturna, Avisos sonoros, Sitios)."],
+        [101, "Interruptor, leyenda y borrado", "Al apagar el interruptor desaparecen los caminos y la leyenda. En horizontal la leyenda no tapa nada. Al borrar una zona, sus caminos se quitan."]] },
       { g: "0.6: caminos del IGN", items: [
         [94, "Guardar también los caminos del IGN", "Al descargar una zona sale «Caminos guardados: OpenStreetMap ✓ · IGN ✓». Si el IGN sale ✗, en la ficha de la zona pulsa «Añadir IGN» y anota el motivo que aparece en rojo (sirve para saber si el servicio deja leerlo desde la app)."],
         [95, "Zona ya descargada: añadir IGN", "En la ficha de Sabaiza: «Añadir IGN». Debe salir «✓ IGN: N tramos guardados». Anota el número de tramos y si tarda mucho."],
@@ -4629,7 +4738,7 @@
   };
   // Orden por importancia (pensado para la salida en coche del viernes): primero mapas sin conexión, luego modo oscuro y sitios, luego lo de navegar
   (function () {
-    var og = ["0.6: caminos del IGN", "0.5: caminos sin conexión", "0.4.1: detalle máximo solo junto a caminos", "0.4: mapas sin conexión", "0.3.1: sitios, avisos y modo oscuro", "Correcciones del 14-12", "En casa, antes de salir",
+    var og = ["0.6.1: caminos dibujados", "0.6: caminos del IGN", "0.5: caminos sin conexión", "0.4.1: detalle máximo solo junto a caminos", "0.4: mapas sin conexión", "0.3.1: sitios, avisos y modo oscuro", "Correcciones del 14-12", "En casa, antes de salir",
       "Navegar una ruta (5a)", "Fuera de ruta, en la ruta", "Fuera de ruta, yendo al inicio", "Acercamiento e ir a un punto (5b)", "Resumen de la salida", "Pendientes de antes", "Retoques de la interfaz (parte 7)", "Enviar a Claude (parte 8)"];
     var pr = [94, 95, 96, 97, 88, 86, 90, 87, 89, 91, 92, 93, 85, 80, 83, 82, 81, 84, 76, 73, 75, 74, 79, 77, 78, 70, 69, 71, 62, 63, 67, 68, 64, 65, 66, 72], rank = {};
     pr.forEach(function (n, i) { rank[n] = i; });
@@ -5282,8 +5391,11 @@
       var red = construirRed(el, [b.w, b.s, b.e, b.n]);
       if (!red.e.length) throw new Error("ninguno");
       return guardarRed(z.id, red).then(function () {
+        return guardarRed(z.id + "|vis", { v: 1, osm: visOSM(el) }).then(function () { z.vis = true; }, function () {});
+      }).then(function () {
         delete redesMem[z.id]; z.red = true; z.cajaRed = red.caja; z.aristas = red.e.length; z.msRed = Date.now() - t0;
-        return guardarZona(z);
+        delete caminosMem[z.id];
+        return guardarZona(z).then(function () { repintarCaminos(); });
       });
     });
   }
@@ -5324,7 +5436,8 @@
       if (!red.e.length) throw new Error("ninguno");
       return guardarRed(z.id + "|ign", red).then(function () {
         delete redesMem[z.id + "|ign"]; z.redIgn = true; z.cajaIgn = red.caja; z.aristasIgn = red.e.length; z.formasIgn = red.formas; z.msIgn = Date.now() - t0;
-        return guardarZona(z);
+        delete caminosMem[z.id];
+        return guardarZona(z).then(function () { repintarCaminos(); });
       });
     });
   }
@@ -5342,6 +5455,93 @@
       anadirRed(z, elOSM, cajaOSM).then(function () { r.osm = true; }, function () {}),
       anadirRedIGN(z).then(function () { r.ign = true; }, function (e) { r.motivoIgn = motivoIGN(e); })
     ]).then(function () { return r; });
+  }
+
+  // ----- Caminos dibujados en el mapa (0.6.1) -----
+  var caminosMem = {};
+  // Clases de OpenStreetMap: ok (se puede), priv (privado), no (prohibido). Solo los tipos de camino que usa el cálculo.
+  function visOSM(el) {
+    var o = { ok: [], priv: [], no: [] };
+    el.forEach(function (w) {
+      var t = w.tags || {};
+      if (!(t.highway in CLASE_N) || !w.geometry || w.geometry.length < 2) return;
+      var cl = "ok";
+      if (!vehiculoVale(t)) {
+        var v = [t.motorcar, t.motor_vehicle, t.access].filter(function (x) { return x === "no" || x === "private"; });
+        cl = v.indexOf("no") >= 0 ? "no" : "priv";
+      }
+      var poly = [];
+      w.geometry.forEach(function (g) { if (g) poly.push(Math.round(g.lon * 1e5) / 1e5, Math.round(g.lat * 1e5) / 1e5); });
+      if (poly.length >= 4) o[cl].push(poly);
+    });
+    return o;
+  }
+  function polisDeRed(r) { return r && r.e ? r.e.map(function (ed) { return ed[4]; }) : []; }
+  // Partes de las líneas del IGN que no tienen una línea de OpenStreetMap a menos de 20 m
+  function soloIGN(osmLineas, ignLineas) {
+    var C = 0.0004, rej = {}, kx = Math.cos(42.5 * Math.PI / 180) * 111320, ky = 110574, out = [];
+    osmLineas.forEach(function (p) {
+      for (var i = 0; i + 3 < p.length; i += 2) {
+        var x0 = Math.floor(Math.min(p[i], p[i + 2]) / C), x1 = Math.floor(Math.max(p[i], p[i + 2]) / C), y0 = Math.floor(Math.min(p[i + 1], p[i + 3]) / C), y1 = Math.floor(Math.max(p[i + 1], p[i + 3]) / C);
+        for (var x = x0; x <= x1; x++) for (var y = y0; y <= y1; y++) { var c = x + "," + y; (rej[c] || (rej[c] = [])).push(p[i], p[i + 1], p[i + 2], p[i + 3]); }
+      }
+    });
+    function cubierto(lng, lat) {
+      var cx = Math.floor(lng / C), cy = Math.floor(lat / C);
+      for (var x = cx - 1; x <= cx + 1; x++) for (var y = cy - 1; y <= cy + 1; y++) {
+        var l = rej[x + "," + y]; if (!l) continue;
+        for (var i = 0; i < l.length; i += 4) {
+          var ax = (l[i] - lng) * kx, ay = (l[i + 1] - lat) * ky, bx = (l[i + 2] - lng) * kx, by = (l[i + 3] - lat) * ky, dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+          var t = l2 > 0 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0, px = ax + t * dx, py = ay + t * dy;
+          if (px * px + py * py <= 400) return true;
+        }
+      }
+      return false;
+    }
+    ignLineas.forEach(function (p) {
+      var run = [];
+      function cierra() { if (run.length >= 2) { var m = 0; for (var k = 1; k < run.length; k++) m += dmR(run[k - 1][0], run[k - 1][1], run[k][0], run[k][1]); if (m >= 30) out.push(run); } run = []; }
+      for (var i = 0; i + 3 < p.length; i += 2) {
+        var n = Math.max(1, Math.ceil(dmR(p[i], p[i + 1], p[i + 2], p[i + 3]) / 10));
+        for (var j = 0; j <= n; j++) {
+          if (j === 0 && i > 0) continue;
+          var lng = p[i] + (p[i + 2] - p[i]) * j / n, lat = p[i + 1] + (p[i + 3] - p[i + 1]) * j / n;
+          if (cubierto(lng, lat)) cierra(); else run.push([lng, lat]);
+        }
+      }
+      cierra();
+    });
+    return out;
+  }
+  function pares(p) { var r = []; for (var i = 0; i + 1 < p.length; i += 2) r.push([p[i], p[i + 1]]); return r; }
+  // Líneas de una zona por clase: { osm, priv, no, ign }
+  function caminosDeZona(z) {
+    if (caminosMem[z.id]) return caminosMem[z.id];
+    var pOsm = z.red ? (z.vis ? leerRed(z.id + "|vis").catch(function () { return null; }) : Promise.resolve(null)) : Promise.resolve(null);
+    caminosMem[z.id] = Promise.all([pOsm, z.red ? leerRed(z.id).catch(function () { return null; }) : null, z.redIgn ? leerRed(z.id + "|ign").catch(function () { return null; }) : null]).then(function (r) {
+      var vis = r[0] && r[0].osm, o = vis ? vis : { ok: polisDeRed(r[1]), priv: [], no: [] };
+      var ign = polisDeRed(r[2]), todas = o.ok.concat(o.priv, o.no);
+      return { osm: o.ok.map(pares), priv: o.priv.map(pares), no: o.no.map(pares), ign: ign.length ? (todas.length ? soloIGN(todas, ign) : ign.map(pares)) : [] };
+    });
+    return caminosMem[z.id];
+  }
+  var repintando = 0;
+  function repintarCaminos() {
+    var vacioFC = { type: "FeatureCollection", features: [] }, id = ++repintando;
+    if (leyendaCaminos) leyendaCaminos.hidden = !ajustes.caminosRed;
+    mapaListo.then(function () {
+      var src = mapa.getSource("caminosRed"); if (!src) return;
+      if (!ajustes.caminosRed) { src.setData(vacioFC); return; }
+      return Promise.all(zonas.filter(function (z) { return z.red || z.redIgn; }).map(caminosDeZona)).then(function (lz) {
+        if (id !== repintando) return;
+        var fe = [];
+        ["ign", "no", "priv", "osm"].forEach(function (c) {   // orden de dibujo: lo blanco queda encima
+          var lineas = []; lz.forEach(function (d) { lineas = lineas.concat(d[c]); });
+          if (lineas.length) fe.push({ type: "Feature", properties: { c: c }, geometry: { type: "MultiLineString", coordinates: lineas } });
+        });
+        src.setData({ type: "FeatureCollection", features: fe });
+      }).catch(function () { toast("No se han podido dibujar los caminos"); });
+    });
   }
 
   // ----- Almacén -----
@@ -5732,7 +5932,7 @@
       '<p class="pista">' + estadoZonaTxt(z) + ' · ' + pesoTxt(z.bytes || 0) + ' · ' + (z.tipo === "ruta" ? 'franja de ' + z.ancho + ' m a cada lado de una ruta' : (z.caminos ? 'zona dibujada con máximo detalle junto a caminos, ' : 'zona dibujada, ') + areaKm2(z.pts).toLocaleString("es-ES", { maximumFractionDigits: 1 }) + ' km²') + ' · ' + fechaHora(z.creado) + '</p>' +
       '<p class="pista">' + (z.red ? '✓ OpenStreetMap: ' + nm(z.aristas || 0) + ' tramos guardados' + (z.msRed ? ' (' + Math.max(1, Math.round(z.msRed / 1000)) + ' s)' : '') + '.' : 'OpenStreetMap: sin caminos guardados.') + '<br>' + (z.redIgn ? '✓ IGN: ' + nm(z.aristasIgn || 0) + ' tramos guardados' + (z.msIgn ? ' (' + Math.max(1, Math.round(z.msIgn / 1000)) + ' s)' : '') + '.' : 'IGN: sin caminos guardados.') + '</p>' +
       (aviso ? '<p class="err">' + esc(aviso) + '</p>' : '') +
-      ((z.red && z.redIgn) ? '' : '<div class="acciones">' + (z.red ? '' : '<button id="hzz-red">Añadir OpenStreetMap</button>') + (z.redIgn ? '' : '<button id="hzz-ign">Añadir IGN</button>') + '</div><p class="pista">Solo con conexión. Se envía únicamente el rectángulo de la zona.</p>') +
+      ((z.red && z.vis && z.redIgn) ? '' : '<div class="acciones">' + (z.red ? (z.vis ? '' : '<button id="hzz-red">Actualizar OpenStreetMap (privados y cerrados)</button>') : '<button id="hzz-red">Añadir OpenStreetMap</button>') + (z.redIgn ? '' : '<button id="hzz-ign">Añadir IGN</button>') + '</div><p class="pista">Solo con conexión. Se envía únicamente el rectángulo de la zona.</p>') +
       '<div class="acciones"><button id="hzz-ver">Ver en el mapa</button>' +
       (activa ? '<button id="hzz-pausa">Pausar</button>' : (z.estado !== "completa" ? '<button class="ok" id="hzz-seguir">' + (z.estado === "pendiente" ? "Empezar" : "Seguir") + '</button>' : '')) + '</div>' +
       '<div class="acciones"><button id="hzz-vol">Volver</button><button class="peligro" id="hzz-del">Borrar del móvil</button></div>', "Zona descargada", function () {
@@ -5769,8 +5969,8 @@
         tx.oncomplete = function () { ok(); }; tx.onerror = tx.onabort = function () { mal(tx.error); };
       }).then(function () { return lote(desde + 500); });
     }
-    delete redesMem[z.id]; delete redesMem[z.id + "|ign"];
-    return lote(0).then(function () { return op(["zonas", "redes"], "readwrite", function (tx) { tx.objectStore("zonas").delete(z.id); tx.objectStore("redes").delete(z.id); tx.objectStore("redes").delete(z.id + "|ign"); }); }).then(function () { zonas = zonas.filter(function (o) { return o.id !== z.id; }); });
+    delete redesMem[z.id]; delete redesMem[z.id + "|ign"]; delete caminosMem[z.id];
+    return lote(0).then(function () { return op(["zonas", "redes"], "readwrite", function (tx) { tx.objectStore("zonas").delete(z.id); tx.objectStore("redes").delete(z.id); tx.objectStore("redes").delete(z.id + "|ign"); tx.objectStore("redes").delete(z.id + "|vis"); }); }).then(function () { zonas = zonas.filter(function (o) { return o.id !== z.id; }); repintarCaminos(); });
   }
   function quitarVistaZona() {
     clearTimeout(relojVista);
@@ -5858,7 +6058,11 @@
   pintarPanelDatos();
 
   // ---------- Novedades: una vez por versión, al abrirla por primera vez ----------
-  var NOVEDADES = ["<b>Arreglado</b> (0.5.1): al desplegar los datos con la flecha el panel se congelaba y «Terminar» no guardaba bien la salida.",
+  var NOVEDADES = ["<b>Caminos dibujados</b>: Ajustes → «Ver caminos de las zonas descargadas». Blanco: están en OpenStreetMap; amarillo: solo en el IGN; gris oscuro: privados; gris claro: prohibido el paso. Abajo a la izquierda sale la leyenda. Para ver los grises, en la ficha de la zona pulsa «Actualizar OpenStreetMap» (con conexión).",
+    "<b>Ajustes en carpetas</b>: los grupos se pliegan y se despliegan tocando su título; al abrir solo está abierta «Mapa».",
+    "<b>Gesto de atrás</b>: de una pantalla dentro de otra vuelve a la anterior; en el mapa, vuelve a la vista anterior y, si no hay, avisa antes de salir (con una salida en marcha no sale).",
+    "Para probarlo: puntos 98 a 105 de «Comprobar».",
+    "Antes (0.6): <b>Arreglado</b> (0.5.1): al desplegar los datos con la flecha el panel se congelaba y «Terminar» no guardaba bien la salida.",
     "<b>Caminos del IGN</b>: al descargar una zona se guardan también los caminos del IGN (además de los de OpenStreetMap). Si OpenStreetMap no encuentra camino sin conexión, se prueba con el del IGN. En zonas ya descargadas: ficha → «Añadir IGN». Puntos 94 a 97 de «Comprobar».",
     "Antes (0.5): <b>Caminos sin conexión</b>: al descargar una zona se guardan también sus caminos (OpenStreetMap). Sin cobertura, la app calcula rutas, «ir hasta aquí», «volver» y «volver a la ruta» dentro de esa zona.",
     "<b>Indicaciones de giro</b>: arriba sale «En 200 m, gira a la derecha» con un pitido corto (se quita en Ajustes). Para tu zona ya descargada: ábrela y pulsa «Añadir caminos».",
@@ -5875,7 +6079,7 @@
   }
 
   // ---------- Al abrir: grabación sin terminar ----------
-  abrirBD().then(function () { cargarSitios().catch(function (e) { window.__anotarFallo("sitios", e); }); cargarZonas().catch(function (e) { window.__anotarFallo("zonas", e); }); return todosRec(); }).then(function (lista) {
+  abrirBD().then(function () { cargarSitios().catch(function (e) { window.__anotarFallo("sitios", e); }); cargarZonas().then(repintarCaminos).catch(function (e) { window.__anotarFallo("zonas", e); }); return todosRec(); }).then(function (lista) {
     var abierta = lista.filter(function (r) { return r.estado === "grabando" || r.estado === "pausa"; }).sort(function (a, b) { return b.inicio - a.inicio; })[0];
     if (!abierta) { mostrarNovedades(); return; }
     puntosDe(abierta.id).then(function (pts) {
