@@ -766,7 +766,7 @@
 <script>
 (function () {
   "use strict";
-  var VERSION_APP = "0.5";
+  var VERSION_APP = "0.5.1";
   var $ = function (s) { return document.querySelector(s); };
   var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
 
@@ -4732,7 +4732,7 @@
   function sello(ms) { var d = new Date(ms); return d.getFullYear() + "-" + dos(d.getMonth() + 1) + "-" + dos(d.getDate()) + "_" + dos(d.getHours()) + dos(d.getMinutes()); }
   function limpioNombre(t) { return String(t || "").normalize("NFC").replace(/[^\p{L}\p{N} ._-]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60).replace(/[ .]+$/, ""); }
   function escX(t) { return String(t).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" }[c]; }); }
-  function num(v, d) { return v === null || v === undefined || isNaN(v) ? null : +(+v).toFixed(d); }
+  function redondea(v, d) { return v === null || v === undefined || isNaN(v) ? null : +(+v).toFixed(d); }
   function tamano(b) { return b < 1048576 ? Math.max(1, Math.round(b / 1024)) + " KB" : (b / 1048576).toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " MB"; }
   function textoExpo(e) { return e ? fechaHora(e.t) + " (" + (e.modo === "todo" ? "todo" : "lo nuevo") + ")" : "nunca"; }
 
@@ -4741,8 +4741,8 @@
     var pausa = (rec.pausas || []).reduce(function (s, p) { return s + Math.max(0, (p.fin || rec.fin || p.ini) - p.ini); }, 0) / 1000;
     var total = rec.fin && rec.inicio ? (rec.fin - rec.inicio) / 1000 : 0;
     return { distancia_m: Math.round(c.dist), duracion_s: Math.round(total), pausa_s: Math.round(pausa), en_movimiento_s: Math.round(c.tMov),
-      vel_media_mov_kmh: c.tMov > 0 ? num(c.dist / c.tMov * 3.6, 1) : null, vel_max_kmh: num(c.vmax, 1),
-      alt_min_m: num(c.altMin, 0), alt_max_m: num(c.altMax, 0), subida_m: Math.round(c.subida), bajada_m: Math.round(c.bajada),
+      vel_media_mov_kmh: c.tMov > 0 ? redondea(c.dist / c.tMov * 3.6, 1) : null, vel_max_kmh: redondea(c.vmax, 1),
+      alt_min_m: redondea(c.altMin, 0), alt_max_m: redondea(c.altMax, 0), subida_m: Math.round(c.subida), bajada_m: Math.round(c.bajada),
       huecos: c.huecos, paradas_mas_8min: c.paradas.length, paradas_s: Math.round(c.paradas.reduce(function (s, p) { return s + p.seg; }, 0)) };
   }
   function csvPuntos(pts) {
@@ -4846,7 +4846,7 @@
           archivos.push({ nombre: "salidas/" + base + ".gpx", texto: gpxSalida(rec, pts), gpxSalida: true });
           var o = { id: rec.id, nombre: rec.nombre, inicio: new Date(rec.inicio).toISOString(), fin: rec.fin ? new Date(rec.fin).toISOString() : null, archivo: "salidas/" + base,
             puntos: pts.length, cifras: cf, pausas: (rec.pausas || []).map(function (p) { return { ini: new Date(p.ini).toISOString(), fin: p.fin ? new Date(p.fin).toISOString() : null }; }),
-            paradas: c.paradas.map(function (p) { return { ini: new Date(p.ini).toISOString(), seg: Math.round(p.seg), lat: num(p.lat, 6), lng: num(p.lng, 6) }; }), ruta: rec.nav || null };
+            paradas: c.paradas.map(function (p) { return { ini: new Date(p.ini).toISOString(), seg: Math.round(p.seg), lat: redondea(p.lat, 6), lng: redondea(p.lng, 6) }; }), ruta: rec.nav || null };
           jsSal.push(o);
           filasSal.push("| " + fechaHora(rec.inicio) + " | " + rec.nombre.replace(/\|/g, "/") + " | " + km(cf.distancia_m) + " | " + duracion(cf.duracion_s) + " | " + duracion(cf.en_movimiento_s) +
             " | " + (cf.vel_media_mov_kmh === null ? "–" : String(cf.vel_media_mov_kmh).replace(".", ",")) + " | +" + cf.subida_m + " / −" + cf.bajada_m + " | " + (cf.alt_min_m === null ? "–" : cf.alt_min_m + "–" + cf.alt_max_m) +
@@ -5753,12 +5753,8 @@
   pintarPanelDatos();
 
   // ---------- Novedades: una vez por versión, al abrirla por primera vez ----------
-  var NOVEDADES = ["<b>Caminos sin conexión</b>: al descargar una zona se guardan también sus caminos (OpenStreetMap). Sin cobertura, la app calcula rutas, «ir hasta aquí», «volver» y «volver a la ruta» dentro de esa zona.",
-    "<b>Indicaciones de giro</b>: arriba sale «En 200 m, gira a la derecha» con un pitido corto (se quita en Ajustes). Para tu zona ya descargada: ábrela y pulsa «Añadir caminos».",
-    "Para probarlo: puntos 86 a 93 de «Comprobar».",
-    "Antes (0.4.2): <b>Mover la zona entera</b>: al dibujar una zona sale un círculo morado con ✥ en el centro; arrástralo y se mueve todo el polígono.",
-    "Al pulsar «Descargar» con la opción de caminos, ya no parece que no pasa nada: sale «Preparando…» mientras se calcula (y se aprovecha el cálculo que ya estaba hecho).",
-    "Para probarlo: puntos 84 y 85 de «Comprobar»."];
+  var NOVEDADES = ["<b>Arreglado</b>: al desplegar los datos con la flecha, el panel se quedaba congelado y con una salida en marcha «Terminar» no la guardaba bien.",
+    "Para probarlo: en parado, inicia una salida, despliega los datos, comprueba que se abre y termina."];
   function mostrarNovedades() {
     if (leer("versionVista", "") === VERSION_APP || hojaAbierta) return;
     abrirHoja('<h2>Nuevo en la ' + VERSION_APP + '</h2><ul style="padding-left:20px;line-height:1.45">' + NOVEDADES.map(function (n) { return '<li>' + n + '</li>'; }).join("") + '</ul><div class="acciones"><button class="ok" id="nov-ok">Vale</button></div>', "Novedades", function () {
