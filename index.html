@@ -774,7 +774,7 @@
 <script>
 (function () {
   "use strict";
-  var VERSION_APP = "0.6.2";
+  var VERSION_APP = "0.6.3";
   var $ = function (s) { return document.querySelector(s); };
   var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
 
@@ -4709,6 +4709,7 @@
         [99, "Solo IGN en amarillo", "Los caminos amarillos son los que el IGN tiene y OpenStreetMap no. Anotar si son pistas reales o sobran."],
         [100, "Privados y prohibidos en gris", "En la ficha de la zona, «Actualizar OpenStreetMap (privados y cerrados)» con conexión. Después salen en gris oscuro (privado) y gris claro (prohibido el paso). Anotar los que veas mal."],
         [106, "Ampliar una zona", "Ficha de una zona dibujada → «Ampliar zona»: sale el dibujo con su contorno; arrastra un punto para agrandarla y «Descargar…». Debe decir cuántas teselas son nuevas y bajar solo esas. Después, sus caminos se vuelven a guardar y cubren la parte nueva."],
+        [107, "Zonas guardadas", "Nueva zona → «Solo guardar la zona»: sale en la lista como «Guardada, sin descargar» con el peso estimado. Su ficha: «Descargar ahora» (avisa si no cabe) baja los mapas y los caminos. En una zona descargada, «Liberar espacio» la deja guardada y baja el espacio usado en Ajustes."],
         [103, "Atrás entre pantallas", "Ajustes → Mapas sin conexión → una zona: el gesto de atrás vuelve a la lista de zonas, luego cierra la hoja, luego Ajustes. Probar también con la ficha de una ruta y con «Volver»."],
         [104, "Atrás: vista anterior del mapa", "Mueve el mapa con el dedo o haz zoom y haz el gesto de atrás: vuelve a donde estabas (hasta 12 vistas). Si estabas siguiendo tu posición, vuelve a centrar."],
         [105, "Atrás: no salir de la app", "En el mapa sin nada abierto, el primer gesto avisa «Vuelve a hacer el gesto para salir»; el segundo, en menos de 2,5 s, sale. Con una salida grabando, nunca sale. Anotar si Android sale al primer gesto."],
@@ -5220,7 +5221,7 @@
   $("#btn-mejoras").addEventListener("click", abrirMejoras);
   // ---------- Mapas sin conexión (0.4) ----------
   var ZMIN = 8, ZDETALLE = 15, COLCHON_M = 2000, MAX_TESELAS = 1500000, ANCHOS = [200, 300, 500, 1000, 2000, 3000, 5000];
-  var ZBASE = 17, ANCHO_CAMINO = 200, cacheFilas = new WeakMap(), CAPAS_DESC = ["satelite", "topo"], SUPUESTO = { satelite: 25000, topo: 25000 };
+  var ZBASE = 17, ANCHO_CAMINO = 150, cacheFilas = new WeakMap(), CAPAS_DESC = ["satelite", "topo"], SUPUESTO = { satelite: 25000, topo: 25000 };
   var zonas = [], desc = { activo: false }, dib = null, dibVisible = false, medias = {}, zEstado = null, relojVista = null;
 
   function mxT(lng, z) { return (lng + 180) / 360 * Math.pow(2, z); }
@@ -5773,17 +5774,17 @@
 
   // ----- Confirmar y descargar -----
   function hojaConfirmarZona(base, nombreDef, volver, despuesDeHoja, amplia) {
-    var zona = { tipo: base.tipo, pts: base.pts, linea: base.linea, ancho: base.ancho, capas: (amplia && amplia.capas ? amplia.capas : CAPAS_DESC).slice() }, listo = null, poli = base.tipo !== "ruta", sobre = poli, caminos = null, vez = 0;
+    var zona = { tipo: base.tipo, pts: base.pts, linea: base.linea, ancho: base.ancho, capas: (amplia && amplia.capas ? amplia.capas : CAPAS_DESC).slice() }, anchoEf = (amplia && amplia.anchoC) || ANCHO_CAMINO, listo = null, poli = base.tipo !== "ruta", sobre = poli, caminos = null, vez = 0;
     abrirHoja('<h2>' + (amplia ? 'Ampliar la zona' : 'Descargar mapa sin conexión') + '</h2><label class="f" for="dz-n">Nombre</label><input id="dz-n" class="fs-campo" type="text" maxlength="40" value="' + esc(nombreDef) + '">' +
-      (poli ? '<label class="f" style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="dz-cam" checked style="margin-top:4px"><span>Máximo detalle solo junto a los caminos (' + ANCHO_CAMINO + ' m a cada lado); el resto, a nivel ' + ZBASE + '.</span></label>' : "") +
+      (poli ? '<label class="f" style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="dz-cam" checked style="margin-top:4px"><span>Máximo detalle solo junto a los caminos (' + anchoEf + ' m a cada lado); el resto, a nivel ' + ZBASE + '.</span></label>' : "") +
       (!amplia ? '<label class="f" style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="dz-topo" checked style="margin-top:4px"><span>Incluir también el mapa topográfico (ahorra poco: el topográfico es solo una pequeña parte de las teselas).</span></label>' : "") +
       '<p class="pista" id="dz-info">Calculando el tamaño…</p><div id="dz-av"></div>' +
       '<p class="pista">' + (poli ? 'Los caminos se piden a OpenStreetMap enviando solo el rectángulo de la zona. ' : "") + 'Satélite' + (amplia ? (zona.capas.length > 1 ? ' y topográfico' : '') : ' (y el topográfico si lo dejas marcado)') + ', más unos niveles lejanos de colchón. Mantén la app abierta y la pantalla encendida mientras baja; se puede pausar y seguir. Mapas © Instituto Geográfico Nacional (CC BY 4.0)' + (poli ? '; caminos © OpenStreetMap contributors' : "") + '.</p>' +
-      '<div class="acciones"><button id="dz-no">Cancelar</button><button class="ok" id="dz-si" disabled>' + (amplia ? 'Ampliar y descargar' : 'Descargar') + '</button></div>', "Descargar zona", function () {
+      '<div class="acciones"><button id="dz-no">Cancelar</button><button class="ok" id="dz-si" disabled>' + (amplia ? 'Ampliar y descargar' : 'Descargar') + '</button></div>' + (amplia ? '' : '<div class="acciones"><button id="dz-gua" disabled>Solo guardar la zona (sin descargar)</button></div><p class="pista">«Solo guardar» deja la zona en la lista casi sin ocupar espacio; la bajas cuando la necesites.</p>') + '', "Descargar zona", function () {
       $("#dz-no").onclick = volver || cerrarHoja;
       function calcular() {
         var mi = ++vez; listo = null; $("#dz-si").disabled = true; $("#dz-av").innerHTML = "";
-        zona.caminos = sobre && caminos ? caminos : undefined; zona.zbase = ZBASE; zona.anchoC = ANCHO_CAMINO;
+        zona.caminos = sobre && caminos ? caminos : undefined; zona.zbase = ZBASE; zona.anchoC = anchoEf;
         $("#dz-info").textContent = "Calculando el tamaño…";
         setTimeout(function () { if (mi !== vez) return; Promise.all([estimar(zona), libreTxt()]).then(function (v) {
           var e = v[0], libre = v[1];
@@ -5798,7 +5799,7 @@
             if (libre !== null && e.bytes > libre * 0.9) av += '<p class="err">Puede que no quepa en el móvil.</p>';
           }
           $("#dz-av").innerHTML = (zona.caminos ? "" : (poli && sobre === false && base.tipo !== "ruta" ? '<p class="pista">Sin filtrar por caminos: todo al máximo detalle.</p>' : "")) + av;
-          $("#dz-si").disabled = e.r.total > MAX_TESELAS;
+          $("#dz-si").disabled = e.r.total > MAX_TESELAS; if ($("#dz-gua")) $("#dz-gua").disabled = e.r.total > MAX_TESELAS;
           listo = e;
           if (amplia && e.r.total <= MAX_TESELAS) clavesGuardadas().then(function (ya) {
             if (mi !== vez || !document.body.contains($("#dz-info"))) return;
@@ -5825,12 +5826,19 @@
         $("#dz-cam").onchange = function () { sobre = this.checked; if (sobre && !caminos) buscar(); else calcular(); };
         buscar();
       } else calcular();
+      if ($("#dz-gua")) $("#dz-gua").onclick = function () {
+        if (!listo) return;
+        $("#dz-gua").disabled = true; $("#dz-si").disabled = true; $("#dz-gua").textContent = "Guardando…";
+        var now = Date.now(), z = { id: "z" + now, nombre: $("#dz-n").value.trim() || nombreDef, tipo: zona.tipo, pts: zona.pts, linea: zona.linea, ancho: zona.ancho, capas: zona.capas, caminos: zona.caminos, zbase: zona.caminos ? ZBASE : undefined, anchoC: zona.caminos ? anchoEf : undefined, creado: now, estado: "guardada", total: listo.r.total, hechas: 0, bytes: 0, estimado: listo.bytes };
+        zonas.push(z);
+        guardarZona(z).then(function () { trasAtras = function () { toast("Zona «" + z.nombre + "» guardada, sin descargar"); }; cerrarHoja(); }).catch(function () { zonas = zonas.filter(function (x) { return x !== z; }); toast("No se ha podido guardar la zona"); });
+      };
       $("#dz-si").onclick = function () {
         if (!listo) return;
         $("#dz-si").disabled = true; $("#dz-si").textContent = "Preparando…";
-        var now = Date.now(), z = amplia ? amplia : { id: "z" + now, nombre: $("#dz-n").value.trim() || nombreDef, tipo: zona.tipo, pts: zona.pts, linea: zona.linea, ancho: zona.ancho, capas: zona.capas, caminos: zona.caminos, zbase: zona.caminos ? ZBASE : undefined, anchoC: zona.caminos ? ANCHO_CAMINO : undefined, creado: now, estado: "pendiente", total: listo.r.total, hechas: 0, bytes: 0 };
+        var now = Date.now(), z = amplia ? amplia : { id: "z" + now, nombre: $("#dz-n").value.trim() || nombreDef, tipo: zona.tipo, pts: zona.pts, linea: zona.linea, ancho: zona.ancho, capas: zona.capas, caminos: zona.caminos, zbase: zona.caminos ? ZBASE : undefined, anchoC: zona.caminos ? anchoEf : undefined, creado: now, estado: "pendiente", total: listo.r.total, hechas: 0, bytes: 0 };
         if (amplia) {   // se cambia la zona que ya existía: nuevo contorno y caminos; las teselas ya bajadas se conservan
-          z.nombre = $("#dz-n").value.trim() || nombreDef; z.pts = zona.pts; z.caminos = zona.caminos; z.zbase = zona.caminos ? ZBASE : undefined; z.anchoC = zona.caminos ? ANCHO_CAMINO : undefined;
+          z.nombre = $("#dz-n").value.trim() || nombreDef; z.pts = zona.pts; z.caminos = zona.caminos; z.zbase = zona.caminos ? ZBASE : undefined; z.anchoC = zona.caminos ? anchoEf : undefined;
           z.estado = "pendiente"; z.total = listo.r.total; z.fallidas = 0; cacheFilas.delete(z);
         }
         if (cacheFilas.get(zona)) cacheFilas.set(z, cacheFilas.get(zona));
@@ -5925,14 +5933,18 @@
   function estadoZonaTxt(z) {
     var p = z.total ? Math.floor((z.hechas || 0) / z.total * 100) : 0;
     if (desc.activo && desc.zona.id === z.id) return "Descargando: " + p + " %";
-    return { completa: "Completa", pausada: "Pausada: " + p + " %", fallos: "Con teselas sin bajar (" + p + " %)", pendiente: "Sin empezar" }[z.estado] || z.estado;
+    return { completa: "Completa", pausada: "Pausada: " + p + " %", fallos: "Con teselas sin bajar (" + p + " %)", pendiente: "Sin empezar", guardada: "Guardada, sin descargar" }[z.estado] || z.estado;
   }
-  function resumenZonas() { return zonas.length ? zonas.length + (zonas.length === 1 ? " zona · " : " zonas · ") + pesoTxt(zonas.reduce(function (s, z) { return s + (z.bytes || 0); }, 0)) : "Ninguna"; }
+  function resumenZonas() {
+    if (!zonas.length) return "Ninguna";
+    var gu = zonas.filter(function (z) { return z.estado === "guardada"; }).length, en = zonas.length - gu;
+    return (en ? en + (en === 1 ? " zona" : " zonas") + " en el móvil · " + pesoTxt(zonas.reduce(function (s, z) { return s + (z.bytes || 0); }, 0)) : "Ninguna descargada") + (gu ? " · " + gu + (gu === 1 ? " guardada" : " guardadas") + " sin descargar" : "");
+  }
   function hojaZonas() {
     abrirHoja('<div class="cab"><h2>Mapas sin conexión</h2><button class="cerrar" id="hz-x" aria-label="Cerrar">×</button></div>' +
-      '<p class="pista">' + (zonas.length ? resumenZonas() + ' en el móvil.' : 'Todavía no hay ninguna zona descargada.') + '</p><div id="hz-lista">' +
-      zonas.slice().sort(function (a, b) { return b.creado - a.creado; }).map(function (z) {
-        return '<button class="fila-lista" data-z="' + z.id + '"><span class="t"><span class="n">' + esc(z.nombre) + '</span><span class="s">' + estadoZonaTxt(z) + ' · ' + pesoTxt(z.bytes || 0) + '</span></span></button>';
+      '<p class="pista">' + (zonas.length ? resumenZonas() + '.' : 'Todavía no hay ninguna zona descargada.') + '</p><div id="hz-lista">' +
+      zonas.slice().sort(function (a, b) { return (a.estado === "guardada") - (b.estado === "guardada") || b.creado - a.creado; }).map(function (z) {
+        return '<button class="fila-lista" data-z="' + z.id + '"><span class="t"><span class="n">' + esc(z.nombre) + '</span><span class="s">' + estadoZonaTxt(z) + ' · ' + (z.estado === "guardada" ? (z.estimado ? '≈ ' + pesoTxt(z.estimado) + ' al descargar' : "sin ocupar espacio") : pesoTxt(z.bytes || 0)) + '</span></span></button>';
       }).join("") + '</div>' +
       '<div class="acciones"><button class="ok" id="hz-nueva">Nueva zona (dibujar)</button></div>' +
       '<p class="pista">Para una ruta, al guardarla te ofrece su mapa; también está en su ficha. Satélite y topográfico al máximo detalle.</p>', "Mapas sin conexión", function () {
@@ -5947,10 +5959,11 @@
       '<p class="pista">' + estadoZonaTxt(z) + ' · ' + pesoTxt(z.bytes || 0) + ' · ' + (z.tipo === "ruta" ? 'franja de ' + z.ancho + ' m a cada lado de una ruta' : (z.caminos ? 'zona dibujada con máximo detalle junto a caminos, ' : 'zona dibujada, ') + areaKm2(z.pts).toLocaleString("es-ES", { maximumFractionDigits: 1 }) + ' km²') + ' · ' + fechaHora(z.creado) + '</p>' +
       '<p class="pista">' + (z.red ? '✓ OpenStreetMap: ' + nm(z.aristas || 0) + ' tramos guardados' + (z.msRed ? ' (' + Math.max(1, Math.round(z.msRed / 1000)) + ' s)' : '') + '.' : 'OpenStreetMap: sin caminos guardados.') + '<br>' + (z.redIgn ? '✓ IGN: ' + nm(z.aristasIgn || 0) + ' tramos guardados' + (z.msIgn ? ' (' + Math.max(1, Math.round(z.msIgn / 1000)) + ' s)' : '') + '.' : 'IGN: sin caminos guardados.') + '</p>' +
       (aviso ? '<p class="err">' + esc(aviso) + '</p>' : '') +
-      ((z.red && z.vis && z.redIgn) ? '' : '<div class="acciones">' + (z.red ? (z.vis ? '' : '<button id="hzz-red">Actualizar OpenStreetMap (privados y cerrados)</button>') : '<button id="hzz-red">Añadir OpenStreetMap</button>') + (z.redIgn ? '' : '<button id="hzz-ign">Añadir IGN</button>') + '</div><p class="pista">Solo con conexión. Se envía únicamente el rectángulo de la zona.</p>') +
-      '<div class="acciones"><button id="hzz-ver">Ver en el mapa</button>' + (z.tipo !== "ruta" && !activa ? '<button id="hzz-amp">Ampliar zona</button>' : '') +
-      (activa ? '<button id="hzz-pausa">Pausar</button>' : (z.estado !== "completa" ? '<button class="ok" id="hzz-seguir">' + (z.estado === "pendiente" ? "Empezar" : "Seguir") + '</button>' : '')) + '</div>' +
-      '<div class="acciones"><button id="hzz-vol">Volver</button><button class="peligro" id="hzz-del">Borrar del móvil</button></div>', "Zona descargada", function () {
+      ((z.estado === "guardada" || (z.red && z.vis && z.redIgn)) ? '' : '<div class="acciones">' + (z.red ? (z.vis ? '' : '<button id="hzz-red">Actualizar OpenStreetMap (privados y cerrados)</button>') : '<button id="hzz-red">Añadir OpenStreetMap</button>') + (z.redIgn ? '' : '<button id="hzz-ign">Añadir IGN</button>') + '</div><p class="pista">Solo con conexión. Se envía únicamente el rectángulo de la zona.</p>') +
+      '<div class="acciones"><button id="hzz-ver">Ver en el mapa</button>' + (z.tipo !== "ruta" && !activa && z.estado !== "guardada" ? '<button id="hzz-amp">Ampliar zona</button>' : '') +
+      (activa ? '<button id="hzz-pausa">Pausar</button>' : (z.estado === "guardada" ? '<button class="ok" id="hzz-bajar">Descargar ahora</button>' : (z.estado !== "completa" ? '<button class="ok" id="hzz-seguir">' + (z.estado === "pendiente" ? "Empezar" : "Seguir") + '</button>' : ''))) + '</div>' +
+      (!activa && z.estado !== "guardada" && (z.bytes || 0) > 0 ? '<div class="acciones"><button id="hzz-lib">Liberar espacio (guardar solo la zona)</button></div>' : '') +
+      '<div class="acciones"><button id="hzz-vol">Volver</button><button class="peligro" id="hzz-del">' + (z.estado === "guardada" ? "Borrar la zona" : "Borrar del móvil") + '</button></div>', "Zona descargada", function () {
       $("#hzz-x").onclick = cerrarHoja; $("#hzz-vol").onclick = hojaZonas;
       $("#hzz-ver").onclick = function () { verZona(z); };
       if ($("#hzz-amp")) $("#hzz-amp").onclick = function () {
@@ -5965,11 +5978,28 @@
         this.disabled = true; this.textContent = "Buscando los caminos…";
         anadirRedIGN(z).then(function () { toast("Caminos del IGN guardados"); hojaZona(z); }, function (e) { hojaZona(z, "IGN: " + motivoIGN(e) + "."); });
       };
+      if ($("#hzz-bajar")) $("#hzz-bajar").onclick = function () {
+        if (desc.activo) { toast("Ya hay una descarga en marcha"); return; }
+        function empezar() { trasAtras = function () { z.estado = "pendiente"; z.hechas = 0; z.bytes = 0; guardarZona(z).then(function () { iniciarDescarga(z); guardarRedes(z); }); }; cerrarHoja(); }
+        libreTxt().then(function (libre) {
+          if (libre !== null && z.estimado && z.estimado > libre * 0.9) {
+            abrirHoja('<h2>Puede que no quepa</h2><p>Pesa ≈ ' + pesoTxt(z.estimado) + ' y el navegador calcula ' + pesoTxt(libre) + ' libres. Libera otra zona primero, o descárgala igualmente por si el cálculo se queda corto.</p><div class="acciones"><button id="bj-no">Cancelar</button><button class="ok" id="bj-si">Descargar igualmente</button></div>', "Descargar zona guardada", function () {
+              $("#bj-no").onclick = function () { hojaZona(z); }; $("#bj-si").onclick = empezar;
+            });
+          } else empezar();
+        });
+      };
+      if ($("#hzz-lib")) $("#hzz-lib").onclick = function () {
+        abrirHoja('<h2>¿Liberar espacio de «' + esc(z.nombre) + '»?</h2><p>Se liberan ' + pesoTxt(z.bytes || 0) + ' y se borran sus caminos guardados. La zona se queda en la lista y la vuelves a descargar con conexión cuando la necesites.</p><div class="acciones"><button id="bl-no">Cancelar</button><button class="ok" id="bl-si">Liberar</button></div>', "Liberar zona", function () {
+          $("#bl-no").onclick = function () { hojaZona(z); };
+          $("#bl-si").onclick = function () { this.disabled = true; this.textContent = "Liberando…"; var antes = z.bytes || 0; liberarZona(z).then(function () { hojaZona(z); toast("Liberados " + pesoTxt(antes)); }, function () { toast("No se ha podido liberar"); hojaZona(z); }); };
+        });
+      };
       if ($("#hzz-pausa")) $("#hzz-pausa").onclick = function () { desc.parar = true; desc.motivo = ""; cerrarHoja(); };
       if ($("#hzz-seguir")) $("#hzz-seguir").onclick = function () { trasAtras = function () { iniciarDescarga(z); }; cerrarHoja(); };
       $("#hzz-del").onclick = function () {
         if (activa) { toast("Pausa la descarga antes de borrar"); return; }
-        abrirHoja('<h2>¿Borrar «' + esc(z.nombre) + '»?</h2><p>Se liberan ' + pesoTxt(z.bytes || 0) + ' en el móvil. Podrás volver a descargarla del IGN con conexión.</p><div class="acciones"><button id="bz-no">Cancelar</button><button class="rojo" id="bz-si">Borrar</button></div>', "Borrar zona", function () {
+        abrirHoja('<h2>¿Borrar «' + esc(z.nombre) + '»?</h2><p>' + (z.estado === "guardada" ? 'Se borra la zona guardada de la lista.' : 'Se liberan ' + pesoTxt(z.bytes || 0) + ' en el móvil. Podrás volver a descargarla del IGN con conexión.') + '</p><div class="acciones"><button id="bz-no">Cancelar</button><button class="rojo" id="bz-si">Borrar</button></div>', "Borrar zona", function () {
           $("#bz-no").onclick = function () { hojaZona(z); };
           $("#bz-si").onclick = function () { this.disabled = true; this.textContent = "Borrando…"; borrarZona(z).then(function () { hojaZonas(); toast("Zona borrada"); }, function () { toast("No se ha podido borrar"); hojaZona(z); }); };
         });
@@ -5978,7 +6008,7 @@
   }
   function borrarZona(z) {
     var mias = listaTeselas(z), otras = new Set(), claves = [], i;
-    zonas.filter(function (o) { return o.id !== z.id; }).forEach(function (o) { var l = listaTeselas(o); for (var k = 0; k < l.length; k += 4) otras.add(claveL(o, l, k)); });
+    zonas.filter(function (o) { return o.id !== z.id && o.estado !== "guardada"; }).forEach(function (o) { var l = listaTeselas(o); for (var k = 0; k < l.length; k += 4) otras.add(claveL(o, l, k)); });
     for (i = 0; i < mias.length; i += 4) { var k = claveL(z, mias, i); if (!otras.has(k)) claves.push(k); }
     function lote(desde) {
       if (desde >= claves.length) return Promise.resolve();
@@ -5990,6 +6020,27 @@
     }
     delete redesMem[z.id]; delete redesMem[z.id + "|ign"]; delete caminosMem[z.id];
     return lote(0).then(function () { return op(["zonas", "redes"], "readwrite", function (tx) { tx.objectStore("zonas").delete(z.id); tx.objectStore("redes").delete(z.id); tx.objectStore("redes").delete(z.id + "|ign"); tx.objectStore("redes").delete(z.id + "|vis"); }); }).then(function () { zonas = zonas.filter(function (o) { return o.id !== z.id; }); repintarCaminos(); });
+  }
+  // Borra las teselas y las redes de caminos de la zona, pero deja la zona en la lista como «guardada».
+  function liberarZona(z) {
+    var mias = listaTeselas(z), otras = new Set(), claves = [], i;
+    zonas.filter(function (o) { return o.id !== z.id && o.estado !== "guardada"; }).forEach(function (o) { var l = listaTeselas(o); for (var k = 0; k < l.length; k += 4) otras.add(claveL(o, l, k)); });
+    for (i = 0; i < mias.length; i += 4) { var k = claveL(z, mias, i); if (!otras.has(k)) claves.push(k); }
+    function lote(desde) {
+      if (desde >= claves.length) return Promise.resolve();
+      return new Promise(function (ok, mal) {
+        var tx = bd.transaction("teselas", "readwrite"), s = tx.objectStore("teselas");
+        claves.slice(desde, desde + 500).forEach(function (c) { s.delete(c); });
+        tx.oncomplete = function () { ok(); }; tx.onerror = tx.onabort = function () { mal(tx.error); };
+      }).then(function () { return lote(desde + 500); });
+    }
+    delete redesMem[z.id]; delete redesMem[z.id + "|ign"]; delete caminosMem[z.id];
+    return lote(0).then(function () { return op(["redes"], "readwrite", function (tx) { tx.objectStore("redes").delete(z.id); tx.objectStore("redes").delete(z.id + "|ign"); tx.objectStore("redes").delete(z.id + "|vis"); }); }).then(function () {
+      z.estimado = z.estimado || z.bytes || 0;
+      z.estado = "guardada"; z.bytes = 0; z.hechas = 0; z.fallidas = 0;
+      z.red = false; z.redIgn = false; z.vis = false; z.aristas = 0; z.aristasIgn = 0;
+      return guardarZona(z);
+    }).then(function () { repintarCaminos(); });
   }
   function quitarVistaZona() {
     clearTimeout(relojVista);
@@ -6077,12 +6128,13 @@
   pintarPanelDatos();
 
   // ---------- Novedades: una vez por versión, al abrirla por primera vez ----------
-  var NOVEDADES = ["<b>Descargas más ligeras</b>: casilla para no bajar el topográfico (ahorra poco; lo que más pesa es el satélite).",
+  var NOVEDADES = ["<b>Zonas guardadas</b>: al crear una zona, «Solo guardar la zona» la deja en la lista sin descargar; en la ficha, «Descargar ahora» la baja y «Liberar espacio» borra sus mapas y la deja guardada. Los caminos de las zonas nuevas se descargan con margen de 150 m.",
+    "<b>Descargas más ligeras</b>: casilla para no bajar el topográfico (ahorra poco; lo que más pesa es el satélite).",
     "<b>Ampliar zona</b>: en la ficha de una zona dibujada, «Ampliar zona»: arrastra los puntos o añade lados y solo se bajan las teselas nuevas.",
     "<b>Caminos dibujados</b>: Ajustes → «Ver caminos de las zonas descargadas». Blanco: están en OpenStreetMap; amarillo: solo en el IGN; gris oscuro: privados; gris claro: prohibido el paso. Abajo a la izquierda sale la leyenda. Para ver los grises, en la ficha de la zona pulsa «Actualizar OpenStreetMap» (con conexión).",
     "<b>Ajustes en carpetas</b>: los grupos se pliegan y se despliegan tocando su título; al abrir solo está abierta «Mapa».",
     "<b>Gesto de atrás</b>: de una pantalla dentro de otra vuelve a la anterior; en el mapa, vuelve a la vista anterior y, si no hay, avisa antes de salir (con una salida en marcha no sale).",
-    "Para probarlo: puntos 98 a 106 de «Comprobar».",
+    "Para probarlo: puntos 98 a 107 de «Comprobar».",
     "Antes (0.6): <b>Arreglado</b> (0.5.1): al desplegar los datos con la flecha el panel se congelaba y «Terminar» no guardaba bien la salida.",
     "<b>Caminos del IGN</b>: al descargar una zona se guardan también los caminos del IGN (además de los de OpenStreetMap). Si OpenStreetMap no encuentra camino sin conexión, se prueba con el del IGN. En zonas ya descargadas: ficha → «Añadir IGN». Puntos 94 a 97 de «Comprobar».",
     "Antes (0.5): <b>Caminos sin conexión</b>: al descargar una zona se guardan también sus caminos (OpenStreetMap). Sin cobertura, la app calcula rutas, «ir hasta aquí», «volver» y «volver a la ruta» dentro de esa zona.",
